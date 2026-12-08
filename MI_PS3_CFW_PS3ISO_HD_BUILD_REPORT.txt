@@ -1,0 +1,4 @@
+PKG_PUBLISHED=YES
+PKG_URL=https://github.com/pm6464425-creator/spookyflow/releases/download/mi-ps3-iso-native-hd-upgrade-538e28d7/MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg
+PKG_SHA256=3772b626381506687be09a76583f4327487d27f65c63e8a7d732adf0542132ce
+VERIFIED_SOURCE=538e28d745c4e0ea4f49eee2a6ed1728c1303a1e
