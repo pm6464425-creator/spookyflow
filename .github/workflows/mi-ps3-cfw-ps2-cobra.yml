@@ -170,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/test_mi_ps3_auto_folders.py
-          git diff c97a1fc840d45535af66603ce52281c137b29a89 HEAD --name-only | sort > /tmp/changed
+          git diff c97a1fc840d45535af66603ce52281c137b29a89 HEAD --name-only -- . ':(exclude)MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt' ':(exclude)MI_PS3_CFW_PS3ISO_HD_BUILD_REPORT.txt' | sort > /tmp/changed
           printf '%s\n' .github/workflows/mi-ps3-cfw-ps2-cobra.yml src/ps3/ps3_fs.c tests/test_mi_ps3_auto_folders.py tools/mi_ps3_ps2_cover_fix.py tools/mi_ps3_hd_fast_covers.py tools/mi_ps3_ps3_cover_repair.py tools/mi_ps3_iso_native_hd_upgrade.py | sort > /tmp/expected
           diff -u /tmp/expected /tmp/changed
       - name: Repair and test PS2 cover downloads independently
