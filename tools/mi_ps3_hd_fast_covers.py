@@ -16,7 +16,7 @@ edit("src/core/render.h",lambda s:rep(rep(rep(s,
 edit("src/core/cover_cache.h",lambda s:rep(rep(rep(rep(s,
     "#define CC_MAX_SLOTS        64","#define CC_MAX_SLOTS        24"),
     "#define CC_DEFAULT_BUDGET   64","#define CC_DEFAULT_BUDGET   24"),
-    "#define CC_MAIN_WINDOW      30","#define CC_MAIN_WINDOW      14"),
+    "#define CC_MAIN_WINDOW      30","#define CC_MAIN_WINDOW      19"),
     "#define CC_SIDE_WINDOW      15","#define CC_SIDE_WINDOW      3"))
 
 p=Path("src/core/coverart.c");s=p.read_text()
@@ -198,6 +198,7 @@ int main(void) {
    assert((unsigned)w*h*2u<=R_COVER_SLOT_BYTES && w%32==0);
  }
  assert(R_COVER_SLOTS==CC_MAX_SLOTS && CC_DEFAULT_BUDGET==R_COVER_SLOTS);
+ assert(CC_MAIN_WINDOW>=15 && CC_MAIN_WINDOW<CC_DEFAULT_BUDGET);
  assert(R_COVER_SLOTS*R_COVER_SLOT_BYTES+32u*1024u*1024u<=64u*1024u*1024u);
  assert(hd_score(PLAT_PS1,png,sizeof png)==100);
  assert(hd_score(PLAT_PS2,jpg,sizeof jpg)==100);
