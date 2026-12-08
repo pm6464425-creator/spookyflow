@@ -156,8 +156,9 @@ static int ps3_iso_try_hd(CoverDl *d,CoverDlItem *it,uint8_t *buf)
         snprintf(temp,sizeof(temp),"%s.stage.%s",base,png?"png":"jpg");
         if(io->write_file(io->ctx,temp,buf,len,"",0)!=0){io->remove(io->ctx,temp);continue;}
         rc=io->decode(io->ctx,temp,&dw,&dh,&rgba);
+        if(!rgba)rc=-1;
         free(rgba);
-        if(rc || dw!=(int)w || dh!=(int)h || d->cancel ||
+        if(rc || dw<=0 || dh<=0 || !ps3_native_hd((unsigned)dw,(unsigned)dh) || d->cancel ||
            io->publish_iso_cover(io->ctx,temp,f)!=0){
             io->remove(io->ctx,temp);continue;
         }
