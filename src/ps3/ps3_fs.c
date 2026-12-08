@@ -38,28 +38,29 @@ void ps3_fs_mkdirs(void)
     sysFsMkdir(SF_COVERS_DIR "/ps1", 0777);
     sysFsMkdir(SF_COVERS_DIR "/ps2", 0777);
     sysFsMkdir(SF_COVERS_DIR "/ps3", 0777);
-    /* V15.31: create the ROM root once; never touch USB, ROMs or other games. */
-    if (sysFsMkdir("/dev_hdd0/SNES", 0777) != 0) {
-        sysFSStat st;
-        if (sysFsStat("/dev_hdd0/SNES", &st) != 0 ||
-            (st.st_mode & SF_S_IFMT) != SF_S_IFDIR)
-            log_printf("snes: failed to create ROM directory /dev_hdd0/SNES");
-    }
-    /* ARCADE is an independent user ROM folder in the HDD root, beside SNES.
-     * Never delete, rename or overwrite user-provided ROMs and artwork. */
-    if (sysFsMkdir("/dev_hdd0/ARCADE", 0777) != 0) {
-        sysFSStat st;
-        if (sysFsStat("/dev_hdd0/ARCADE", &st) != 0 ||
-            (st.st_mode & SF_S_IFMT) != SF_S_IFDIR)
-            log_printf("arcade: could not create /dev_hdd0/ARCADE");
-    }
-    /* Optional original cover scans: /dev_hdd0/ARCADE/COVERS/<rom name>.png
-     * The scanner ignores COVERS as a game folder. */
-    if (sysFsMkdir("/dev_hdd0/ARCADE/COVERS", 0777) != 0) {
-        sysFSStat st;
-        if (sysFsStat("/dev_hdd0/ARCADE/COVERS", &st) != 0 ||
-            (st.st_mode & SF_S_IFMT) != SF_S_IFDIR)
-            log_printf("arcade: could not create /dev_hdd0/ARCADE/COVERS");
+    /* All user library roots are prepared on every startup. Never write
+     * to removable drives or rename/delete existing files or directories. */
+    {
+        static const char *const roots[] = {
+            "/dev_hdd0/GAMES", "/dev_hdd0/GAMEZ",
+            "/dev_hdd0/PS3ISO", "/dev_hdd0/PS2ISO",
+            "/dev_hdd0/PSXISO", "/dev_hdd0/PSXGAMES",
+            "/dev_hdd0/BDISO", "/dev_hdd0/SNES",
+            "/dev_hdd0/ARCADE", "/dev_hdd0/ARCADE/COVERS"
+        };
+        unsigned int i;
+        for (i = 0; i < sizeof(roots)/sizeof(roots[0]); ++i) {
+            sysFSStat st;
+            if (sysFsStat(roots[i], &st) == 0) {
+                if ((st.st_mode & SF_S_IFMT) != SF_S_IFDIR)
+                    log_printf("library: path occupied by non-directory %s", roots[i]);
+                continue; /* preserve existing directories and files */
+            }
+            if (sysFsMkdir(roots[i], 0777) != 0 &&
+                (sysFsStat(roots[i], &st) != 0 ||
+                 (st.st_mode & SF_S_IFMT) != SF_S_IFDIR))
+                log_printf("library: could not create %s", roots[i]);
+        }
     }
     /* Dedicated processed SNES covers, alongside the existing cache folders. */
     sysFsMkdir(SF_COVERS_DIR "/snes", 0777);
