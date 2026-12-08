@@ -340,7 +340,18 @@ jobs:
           test -s pkgfiles/USRDIR/retroarch.cfg
           mkdir -p restoration-output
           cp spookyflow.pkg restoration-output/MI_PS3_REBUILT_FULL.pkg
-          cp pkgfiles/USRDIR/EBOOT.BIN restoration-output/EBOOT.BIN
+          git show origin/feature/mi-ps3-parche-eliminar-solo-eboot:tools/build_mi_ps3_patch.py > tools/build_mi_ps3_patch.py
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,"tools")
+          from build_mi_ps3_patch import items
+          data=items(Path("spookyflow.pkg"))
+          eboot=data["USRDIR/EBOOT.BIN"]
+          assert eboot[:4]==b"SCE\x00" and len(eboot)>1000000
+          Path("restoration-output/EBOOT.BIN").write_bytes(eboot)
+          print("PASS extracted compiled NPDRM EBOOT from actual package")
+          PY
           sha256sum restoration-output/*
       - uses: actions/upload-artifact@v4
         with:
@@ -352,3 +363,10 @@ jobs:
           name: MI_PS3_RESTORATION_REBUILT_FULL
           path: restoration-output/MI_PS3_REBUILT_FULL.pkg
           if-no-files-found: error
+      - name: Publish verified extracted EBOOT for exact original package reconstruction
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="mi-ps3-original-restored-cfw-$(echo "$GITHUB_SHA" | cut -c1-8)"
+          gh release create "$tag" restoration-output/EBOOT.BIN --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'MI PS3 - Verified replacement executable for original PKG reconstruction' --notes 'Compiled NPDRM executable only. Preserve all original package files using exact original MI PS3.pkg.'
