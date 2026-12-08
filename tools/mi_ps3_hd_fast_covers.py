@@ -25,6 +25,13 @@ s=rep(s,"return (uint8_t)(plat==PLAT_PS1 ? 7 : plat==PLAT_SNES ? 8 : CVR_VERSION
 s=rep(s,"case PLAT_PS1: *w = 384; *h = 384;","case PLAT_PS1: *w = 768; *h = 768;")
 s=rep(s,"case PLAT_PS2: *w = 320; *h = 448;","case PLAT_PS2: *w = 640; *h = 896;")
 s=rep(s,"default:       *w = 384; *h = 448;","default:       *w = 768; *h = 896;")
+# PS3: use existing region-correct GameTDB URLs before the legacy mirror.
+# These are the same providers as before, only ordered differently.
+s=rep(s,'    if (plat == PLAT_PS3) snprintf(out[n++], COVER_URL_MAX, "http://gamecovers.free.fr/download.php?file=%s.jpg", id);\n    else if (plat == PLAT_PS1 || plat == PLAT_PS2) {',
+        '    if (plat == PLAT_PS1 || plat == PLAT_PS2) {')
+s=rep(s,'            snprintf(out[n++], COVER_URL_MAX, "http://art.gametdb.com/ps3/cover/%s/%s.jpg", regs[r], id);',
+        '            snprintf(out[n++], COVER_URL_MAX, "http://art.gametdb.com/ps3/cover/%s/%s.jpg", regs[r], id);\n        if(n<max)snprintf(out[n++],COVER_URL_MAX,"http://gamecovers.free.fr/download.php?file=%s.jpg",id);')
+
 # Parse actual source dimensions without allocating/decompressing images.
 # JPEG segment lengths include the two length bytes. Reject malformed sizes.
 helper=r'''static int hd_dimensions(const uint8_t *b,uint32_t n,unsigned *w,unsigned *h)
@@ -113,6 +120,7 @@ s=rep(s,'        if (got) {\n            it->state = DL_GOT;',
         if (got) {
             it->state = DL_GOT;''')
 s=rep(s,'    next:\n        __sync_synchronize();','    next:\n        free(hd_best);\n        __sync_synchronize();')
+s=rep(s,'                d->pos = i;\n                break;', '                d->pos = i;\n                free(hd_best);\n                break;')
 p.write_text(s)
 
 # Movie sources: direct HD poster before compact fallback, preserve language
