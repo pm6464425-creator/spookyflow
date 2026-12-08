@@ -1,0 +1,4 @@
+PKG_PUBLISHED=YES
+PKG_URL=https://github.com/pm6464425-creator/spookyflow/releases/download/mi-ps3-cfw-auto-folders-ca60821e/MI_PS3_CFW_COBRA_CARPETAS.pkg
+PKG_SHA256=55b5cc9a780b1e6f6bbc7c19fd77b343b98dc439623bf4db3466436c9042bb1d
+VERIFIED_SOURCE=ca60821e7b6123cce321825911c1ef6cbd4ba888
