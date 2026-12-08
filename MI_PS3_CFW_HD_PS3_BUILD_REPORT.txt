@@ -1,0 +1,4 @@
+PKG_PUBLISHED=YES
+PKG_URL=https://github.com/pm6464425-creator/spookyflow/releases/download/mi-ps3-cfw-hd-ps3-cover-repair-d1db24d2/MI_PS3_CFW_HD_PS3_COVERS_FIX.pkg
+PKG_SHA256=99f6b1fb5f9300502620ffae939a2f687397628f0a1099318bf06ff11b5c39a4
+VERIFIED_SOURCE=d1db24d2e68fdaa0e4025750c004e4a31455b9e2
