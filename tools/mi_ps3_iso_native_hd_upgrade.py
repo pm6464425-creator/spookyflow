@@ -19,7 +19,7 @@ edit("src/ps3/ps3_covers.c",lambda s:rep(rep(s,
 {
     (void)ctx;
     /* Same internal volume, a single atomic rename; legacy art is untouched. */
-    return sysFsRename(from,to);
+    return sysLv2FsRename(from,to);
 }
 static int io_remove(void *ctx,'''),
     "    io.remove = io_remove;","    io.remove = io_remove;\n    io.publish_iso_cover = io_publish_iso_cover;"))
