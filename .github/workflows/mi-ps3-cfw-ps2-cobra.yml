@@ -1,13 +1,13 @@
-name: MI PS3 - Original restored with PS2 Cobra and HD covers
+name: MI PS3 - PS3ISO cover quality V2
 on:
   push:
-    branches: [feature/mi-ps3-original-restored-cfw]
+    branches: [feature/mi-ps3-ps3iso-cover-quality-v2]
     paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: mi-ps3-original-restored-cfw-pkg
+  group: mi-ps3-ps3iso-cover-quality-v2
   cancel-in-progress: true
 jobs:
   build-verified-pkg:
@@ -234,6 +234,7 @@ jobs:
           set -euo pipefail
           sha256sum src/core/scanner.c src/core/library.c src/core/menu.c src/core/ui.c src/core/render.h src/core/discid.c src/ps3/ps3_fs.c src/ps3/sf_ps2_mount.c src/ps3/sf_cobra_mount.c src/ps3/sf_bdiso_art.c > /tmp/iso-hd-protected
           python3 tools/mi_ps3_iso_native_hd_upgrade.py
+          python3 tools/mi_ps3_ps3iso_quality_v2.py
           sha256sum -c /tmp/iso-hd-protected
           python3 - <<'PY'
           import urllib.request, struct
@@ -368,5 +369,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="mi-ps3-original-restored-cfw-$(echo "$GITHUB_SHA" | cut -c1-8)"
-          gh release create "$tag" restoration-output/EBOOT.BIN --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'MI PS3 - Verified replacement executable for original PKG reconstruction' --notes 'Compiled NPDRM executable only. Preserve all original package files using exact original MI PS3.pkg.'
+          tag="mi-ps3-ps3iso-quality-v2-$(echo "$GITHUB_SHA" | cut -c1-8)"
+          gh release create "$tag" restoration-output/EBOOT.BIN --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'MI PS3 - PS3ISO cover quality V2 executable' --notes 'Compiled NPDRM executable only. Preserve all original package files using exact original MI PS3.pkg.'
