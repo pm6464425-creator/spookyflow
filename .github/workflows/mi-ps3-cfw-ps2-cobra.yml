@@ -2,7 +2,7 @@ name: MI PS3 V15.79 - CFW PS2 Cobra
 on:
   push:
     branches: [feature/mi-ps3-v1579-cfw-ps2-cobra]
-    paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml']
+    paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py']
   workflow_dispatch:
 permissions:
   contents: write
