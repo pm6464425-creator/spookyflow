@@ -9,8 +9,10 @@ def once(s, old, new):
     return s.replace(old, new, 1)
 
 def cut(s, start, end, replacement=""):
-    assert s.count(start)==1 and s.count(end)==1, (start,end)
-    a=s.index(start); b=s.index(end,a+len(start))
+    assert s.count(start)==1, (start,s.count(start))
+    a=s.index(start)
+    assert s.count(end,a+len(start))==1, (end,s.count(end,a+len(start)))
+    b=s.index(end,a+len(start))
     return s[:a]+replacement+s[b:]
 
 def patch_app(s):
