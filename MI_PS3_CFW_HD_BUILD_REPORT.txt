@@ -1,0 +1,4 @@
+PKG_PUBLISHED=YES
+PKG_URL=https://github.com/pm6464425-creator/spookyflow/releases/download/mi-ps3-cfw-hd-fast-covers-5139a3bd/MI_PS3_CFW_HD_FAST_COVERS.pkg
+PKG_SHA256=59b70463dddf430c0f096670f7303c14daa7702dfe05c33cb0183b62037177de
+VERIFIED_SOURCE=5139a3bddd2d28efd090549eb9b416b59b6d8364
