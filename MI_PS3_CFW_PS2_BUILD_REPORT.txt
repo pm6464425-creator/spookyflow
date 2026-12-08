@@ -1,0 +1,4 @@
+PKG_PUBLISHED=YES
+PKG_URL=https://github.com/pm6464425-creator/spookyflow/releases/download/mi-ps3-cfw-ps2-cobra-c97a1fc8/MI_PS3_CFW_PS2_COBRA.pkg
+PKG_SHA256=bbef568a5ac24b300612b6bad91967b5a7972555079db6a12c1bbc19fcd710c5
+VERIFIED_SOURCE=c97a1fc840d45535af66603ce52281c137b29a89
