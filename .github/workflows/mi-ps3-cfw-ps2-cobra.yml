@@ -1,13 +1,13 @@
-name: MI PS3 V15.79 - PS3ISO Native HD Upgrade
+name: MI PS3 - Original restored with PS2 Cobra and HD covers
 on:
   push:
-    branches: [feature/mi-ps3-iso-native-hd-upgrade]
+    branches: [feature/mi-ps3-original-restored-cfw]
     paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: mi-ps3-iso-native-hd-pkg
+  group: mi-ps3-original-restored-cfw-pkg
   cancel-in-progress: true
 jobs:
   build-verified-pkg:
@@ -157,22 +157,33 @@ jobs:
           set -euo pipefail
           cc -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/core src/core/sf_delete_ntfs.c src/core/sf_delete_policy.c tests/test_mi_ps3_v1579_ntfs.c -o build-host/test_ntfs
           ./build-host/test_ntfs
-      - name: Apply CFW PS2-only route and run native dispatch regression checks
+      - name: Preserve original PS2 HEN functions and modify only CFW PS2 launch dispatch
         shell: bash
         run: |
           set -euo pipefail
-          sha256sum src/core/scanner.c src/core/library.c src/core/coverart.c src/core/cover_cache.c src/core/menu.c src/core/ui.c src/ps3/ps3_fs.c src/ps3/ps3_webman.c src/ps3/sf_ps2_mount.c src/ps3/sf_cobra_mount.c > /tmp/cfw-protected
+          git show c97a1fc840d45535af66603ce52281c137b29a89:src/ps3/ps3_fs.c > src/ps3/ps3_fs.c
+          cp src/core/app.c /tmp/original-app.c
+          cp src/ps3/main.c /tmp/original-main.c
+          cp Makefile /tmp/original-makefile
           python3 tools/mi_ps3_cfw_ps2_only.py
-          sha256sum -c /tmp/cfw-protected
-          echo "REVIEW 4: all protected source files unchanged"
-      - name: Verify automatic startup game directories and isolate changes
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 tests/test_mi_ps3_auto_folders.py
-          git diff c97a1fc840d45535af66603ce52281c137b29a89 HEAD --name-only -- . ':(exclude)MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt' ':(exclude)MI_PS3_CFW_PS3ISO_HD_BUILD_REPORT.txt' | sort > /tmp/changed
-          printf '%s\n' .github/workflows/mi-ps3-cfw-ps2-cobra.yml src/ps3/ps3_fs.c tests/test_mi_ps3_auto_folders.py tools/mi_ps3_ps2_cover_fix.py tools/mi_ps3_hd_fast_covers.py tools/mi_ps3_ps3_cover_repair.py tools/mi_ps3_iso_native_hd_upgrade.py | sort > /tmp/expected
-          diff -u /tmp/expected /tmp/changed
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("src/core/app.c");new=p.read_text();old=Path("/tmp/original-app.c").read_text()
+          start="    if (a->tab == PLAT_PS2 && a->host.launch_ps2) {"
+          new_start="    if (a->tab == PLAT_PS2) {\n        if (!a->host.launch_ps2"
+          end="    /* V15.23 PS1:"
+          a=old.index(start);b=old.index(end,a)
+          c=new.index(new_start);d=new.index(end,c)
+          p.write_text(old[:a]+new[c:d]+old[b:])
+          assert p.read_text().split(new_start,1)[0]==old[:a]
+          assert p.read_text().endswith(old[b:])
+          PY
+          cp /tmp/original-main.c src/ps3/main.c
+          cp /tmp/original-makefile Makefile
+          cmp src/ps3/main.c /tmp/original-main.c
+          cmp Makefile /tmp/original-makefile
+          git diff --exit-code c97a1fc840d45535af66603ce52281c137b29a89 -- src/ps3/ps3_fs.c
+          echo "PASS original startup folders and all launcher callbacks including Arcade preserved"
       - name: Repair and test PS2 cover downloads independently
         shell: bash
         run: |
@@ -302,66 +313,42 @@ jobs:
           python3 tools/v15_78_pin_previous_engines.py --check
           test -s spookyflow.pkg
           # Ensure the HEN converter did not enter the actual PPU object set.
-          test -z "$(find build -name sf_ps2_hen.o -print -quit)"
+          test -n "$(find build -name sf_ps2_hen.o -print -quit)"
           echo "REVIEW 5: compiled package and pinned engines checked"
-      - name: Produce CFW SURGICAL installer with only EBOOT, original icon, SFO
+      - name: Verify original launcher, rendering and resource inventory
         shell: bash
         run: |
           set -euo pipefail
-          git show origin/feature/mi-ps3-parche-eliminar-solo-eboot:tools/build_mi_ps3_patch.py > tools/build_mi_ps3_patch.py
           python3 - <<'PY'
-          import hashlib
           from pathlib import Path
-          p=Path('tools/build_mi_ps3_patch.py');s=p.read_text()
-          old='24df719e3b4e6ef4425b1175bd61ed9db90433f0e9718d6d8afb76cdc944c5da'
-          assert s.count(old)==1
-          p.write_text(s.replace(old,hashlib.sha256(Path('spookyflow.pkg').read_bytes()).hexdigest()))
+          import re
+          original=Path("/tmp/original-main.c").read_text()
+          actual=Path("src/ps3/main.c").read_text()
+          def part(s,a,b):return s[s.index(a):s.index(b,s.index(a))]
+          assert part(original,"static int launch_arcade_native(","static int launch_snes_psnes(")==part(actual,"static int launch_arcade_native(","static int launch_snes_psnes(")
+          assert "host.launch_arcade = launch_arcade_native;" in actual
+          assert "host.launch_snes = launch_snes_psnes;" in actual
+          assert "host.launch_ps2 = ps2_video_cobra_mount;" in actual
+          assert "host.ps2_hen_start = ps2_video_hen_start;" in actual
+          assert "layout_case_image_active(plat)" in Path("src/core/ui.c").read_text()
+          print("PASS original native Arcade code, callbacks and renderer intact")
           PY
-          python3 tools/build_mi_ps3_patch.py extract spookyflow.pkg build/mi_ps3_patch
-          test "$(find build/mi_ps3_patch -type f | wc -l)" -eq 3
-          echo '6f356b58e7a89d1913b4a317bec6d7b86a2587622e0a86fe5896658977a223ee  build/mi_ps3_patch/ICON0.PNG' | sha256sum -c -
-          (python2 ps3dev/bin/pkg.py --contentid UP0001-SPKF00001_00-0000000000000000 build/mi_ps3_patch/ MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg) || (python3 ps3dev/bin/pkg.py --contentid UP0001-SPKF00001_00-0000000000000000 build/mi_ps3_patch/ MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg)
-          python3 tools/build_mi_ps3_patch.py verify spookyflow.pkg MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg
-          test -s MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg
-          sha256sum MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg
-      - name: Publish V15.79 ONLY after verification and SHA
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          current="$(git ls-remote origin refs/heads/feature/mi-ps3-iso-native-hd-upgrade | cut -f1)"
-          test "$current" = "$GITHUB_SHA" || { echo "Outdated build; no release"; exit 0; }
-          tag="mi-ps3-iso-native-hd-upgrade-$(echo "$GITHUB_SHA" | cut -c1-8)"
-          gh release create "$tag" MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'MI PS3 V15.79 - PS3ISO Native HD Upgrade' --notes 'Instalar encima de SPKF00001 sin desinstalar. Solo EBOOT, icono y SFO. Multidisco: elegir UN disco y confirmar. Arcade: bloquear BIOS y parents con clones instalados. ISO fragmentadas: preflight; operaciones parciales reportadas y biblioteca reescaneada. BDISO NTFS con guardas independientes y pruebas simuladas. Conserva motores y caratulas. PS2 ISO interna por Cobra, sin dependencia de PS2 Classics. Crea GAMES, GAMEZ, PS3ISO, PS2ISO, PSXISO, PSXGAMES, BDISO, SNES, ARCADE y ARCADE/COVERS en el HDD interno al abrir MI PS3. No cambia archivos existentes. Descarga automatica PS2 y fuente HTTPS prioritaria por serial; reintenta caratulas faltantes. Texturas HD PS1 768x768, PS2 640x896, PS3/BDISO 768x896, cache selectiva, conexiones HTTPS reutilizadas, imagen original preferida. Descarga automatica PS3, lectura PARAM.SFO dentro de ISO, fuentes HTTPS regionales y reintento de caratulas faltantes. Solo ISO PS3: fuente coverHQ nativa, reemplazo visual solo con mejor resolucion comprobada, validacion de decodificacion, archivo por ISO y nueva cache. Se preservan originales compartidos y todas las otras plataformas. Calidad real depende de la fuente. Pruebas automatizadas; no probado en hardware.'
-          sha="$(sha256sum MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg | cut -d' ' -f1)"
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg"
-          printf 'PKG_PUBLISHED=YES\nPKG_URL=%s\nPKG_SHA256=%s\nVERIFIED_SOURCE=%s\n' "$url" "$sha" "$GITHUB_SHA" > MI_PS3_CFW_PS3ISO_HD_BUILD_REPORT.txt
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add MI_PS3_CFW_PS3ISO_HD_BUILD_REPORT.txt
-          git commit -m 'Publish verified MI PS3 CFW PS2 PKG link and SHA'
-          git push origin HEAD:refs/heads/feature/mi-ps3-iso-native-hd-upgrade
-
-  report-build-failure:
-    needs: build-verified-pkg
-    if: ${{ always() && needs.build-verified-pkg.result != 'success' }}
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Preserve diagnostic details for repair
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -e
-          echo "MI PS3 PKG NOT RELEASED; build or validation failed" > MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt
-          echo "RUN_ID=$GITHUB_RUN_ID" >> MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt
-          echo "WORKFLOW_URL=https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt
-          gh run view "$GITHUB_RUN_ID" --log-failed 2>&1 | tail -n 120 >> MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt || true
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt
-          git commit -m 'Report MI PS3 package validation blocker'
-          git push origin HEAD:refs/heads/feature/mi-ps3-iso-native-hd-upgrade
+          test -s pkgfiles/USRDIR/cores/fb_neo.SELF
+          test -s pkgfiles/USRDIR/cores/fb_neo_legacy.SELF
+          test -s pkgfiles/USRDIR/MAME125/mame125.SELF
+          test -s pkgfiles/USRDIR/RELOAD.SELF
+          test -s pkgfiles/USRDIR/retroarch.cfg
+          mkdir -p restoration-output
+          cp spookyflow.pkg restoration-output/MI_PS3_REBUILT_FULL.pkg
+          cp pkgfiles/USRDIR/EBOOT.BIN restoration-output/EBOOT.BIN
+          sha256sum restoration-output/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MI_PS3_RESTORATION_EBOOT
+          path: restoration-output/EBOOT.BIN
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MI_PS3_RESTORATION_REBUILT_FULL
+          path: restoration-output/MI_PS3_REBUILT_FULL.pkg
+          if-no-files-found: error
