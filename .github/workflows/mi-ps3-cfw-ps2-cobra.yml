@@ -1,13 +1,13 @@
-name: MI PS3 V15.79 - CFW Cobra HD PS3 Cover Repair
+name: MI PS3 V15.79 - PS3ISO Native HD Upgrade
 on:
   push:
-    branches: [feature/mi-ps3-cfw-hd-ps3-cover-repair]
-    paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py']
+    branches: [feature/mi-ps3-iso-native-hd-upgrade]
+    paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: mi-ps3-cfw-hd-ps3-pkg
+  group: mi-ps3-iso-native-hd-pkg
   cancel-in-progress: true
 jobs:
   build-verified-pkg:
@@ -171,7 +171,7 @@ jobs:
           set -euo pipefail
           python3 tests/test_mi_ps3_auto_folders.py
           git diff c97a1fc840d45535af66603ce52281c137b29a89 HEAD --name-only | sort > /tmp/changed
-          printf '%s\n' .github/workflows/mi-ps3-cfw-ps2-cobra.yml src/ps3/ps3_fs.c tests/test_mi_ps3_auto_folders.py tools/mi_ps3_ps2_cover_fix.py tools/mi_ps3_hd_fast_covers.py tools/mi_ps3_ps3_cover_repair.py | sort > /tmp/expected
+          printf '%s\n' .github/workflows/mi-ps3-cfw-ps2-cobra.yml src/ps3/ps3_fs.c tests/test_mi_ps3_auto_folders.py tools/mi_ps3_ps2_cover_fix.py tools/mi_ps3_hd_fast_covers.py tools/mi_ps3_ps3_cover_repair.py tools/mi_ps3_iso_native_hd_upgrade.py | sort > /tmp/expected
           diff -u /tmp/expected /tmp/changed
       - name: Repair and test PS2 cover downloads independently
         shell: bash
@@ -216,6 +216,44 @@ jobs:
                   ok+=1
               except Exception as e: print("Provider not reachable or no JPEG:",url,str(e))
           assert ok>0,"No live PS3 image provider verified"
+          PY
+      - name: Validate isolated PS3 ISO HD upgrade and real HQ source sizes
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum src/core/scanner.c src/core/library.c src/core/menu.c src/core/ui.c src/core/render.h src/core/discid.c src/ps3/ps3_fs.c src/ps3/sf_ps2_mount.c src/ps3/sf_cobra_mount.c src/ps3/sf_bdiso_art.c > /tmp/iso-hd-protected
+          python3 tools/mi_ps3_iso_native_hd_upgrade.py
+          sha256sum -c /tmp/iso-hd-protected
+          python3 - <<'PY'
+          import urllib.request, struct
+          def dims(b):
+              if b[:2]!=b'\xff\xd8': return (0,0)
+              p=2
+              while p+4<len(b):
+                  if b[p]!=255: break
+                  while p<len(b) and b[p]==255:p+=1
+                  if p>=len(b):break
+                  m=b[p];p+=1
+                  if m in (0xd9,0xda):break
+                  if m==1 or 0xd0<=m<=0xd7:continue
+                  if p+2>len(b):break
+                  n=int.from_bytes(b[p:p+2],"big")
+                  if n<2 or p+n>len(b):break
+                  if 0xc0<=m<=0xcf and m not in (0xc4,0xc8,0xcc) and n>=8:
+                      h,w=struct.unpack(">HH",b[p+3:p+7]);return w,h
+                  p+=n
+              return (0,0)
+          ok=0
+          for region,game in [("US","BLUS30480"),("US","BCUS98257"),("US","BLUS30377"),("US","BLUS31011"),("EN","BLES01807"),("EN","BLES01384")]:
+              url=f"https://art.gametdb.com/ps3/coverHQ/{region}/{game}.jpg"
+              try:
+                  req=urllib.request.Request(url,headers={"User-Agent":"spookyflow cover verification"})
+                  with urllib.request.urlopen(req,timeout=10) as r:b=r.read(3*1024*1024)
+                  w,h=dims(b)
+                  print("HQ SOURCE",game,w,h,len(b))
+                  if 640<=w<=2048 and 850<=h<=2048 and 55*h<=100*w<=95*h:ok+=1
+              except Exception as e:print("HQ unavailable",game,str(e))
+          assert ok>0,"No genuine native HD front cover confirmed"
           PY
       - name: Cache PS3 toolchain
         uses: actions/cache@v4
@@ -282,28 +320,28 @@ jobs:
           python3 tools/build_mi_ps3_patch.py extract spookyflow.pkg build/mi_ps3_patch
           test "$(find build/mi_ps3_patch -type f | wc -l)" -eq 3
           echo '6f356b58e7a89d1913b4a317bec6d7b86a2587622e0a86fe5896658977a223ee  build/mi_ps3_patch/ICON0.PNG' | sha256sum -c -
-          (python2 ps3dev/bin/pkg.py --contentid UP0001-SPKF00001_00-0000000000000000 build/mi_ps3_patch/ MI_PS3_CFW_HD_PS3_COVERS_FIX.pkg) || (python3 ps3dev/bin/pkg.py --contentid UP0001-SPKF00001_00-0000000000000000 build/mi_ps3_patch/ MI_PS3_CFW_HD_PS3_COVERS_FIX.pkg)
-          python3 tools/build_mi_ps3_patch.py verify spookyflow.pkg MI_PS3_CFW_HD_PS3_COVERS_FIX.pkg
-          test -s MI_PS3_CFW_HD_PS3_COVERS_FIX.pkg
-          sha256sum MI_PS3_CFW_HD_PS3_COVERS_FIX.pkg
+          (python2 ps3dev/bin/pkg.py --contentid UP0001-SPKF00001_00-0000000000000000 build/mi_ps3_patch/ MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg) || (python3 ps3dev/bin/pkg.py --contentid UP0001-SPKF00001_00-0000000000000000 build/mi_ps3_patch/ MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg)
+          python3 tools/build_mi_ps3_patch.py verify spookyflow.pkg MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg
+          test -s MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg
+          sha256sum MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg
       - name: Publish V15.79 ONLY after verification and SHA
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          current="$(git ls-remote origin refs/heads/feature/mi-ps3-cfw-hd-ps3-cover-repair | cut -f1)"
+          current="$(git ls-remote origin refs/heads/feature/mi-ps3-iso-native-hd-upgrade | cut -f1)"
           test "$current" = "$GITHUB_SHA" || { echo "Outdated build; no release"; exit 0; }
-          tag="mi-ps3-cfw-hd-ps3-cover-repair-$(echo "$GITHUB_SHA" | cut -c1-8)"
-          gh release create "$tag" MI_PS3_CFW_HD_PS3_COVERS_FIX.pkg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'MI PS3 V15.79 - CFW Cobra HD PS3 Cover Repair' --notes 'Instalar encima de SPKF00001 sin desinstalar. Solo EBOOT, icono y SFO. Multidisco: elegir UN disco y confirmar. Arcade: bloquear BIOS y parents con clones instalados. ISO fragmentadas: preflight; operaciones parciales reportadas y biblioteca reescaneada. BDISO NTFS con guardas independientes y pruebas simuladas. Conserva motores y caratulas. PS2 ISO interna por Cobra, sin dependencia de PS2 Classics. Crea GAMES, GAMEZ, PS3ISO, PS2ISO, PSXISO, PSXGAMES, BDISO, SNES, ARCADE y ARCADE/COVERS en el HDD interno al abrir MI PS3. No cambia archivos existentes. Descarga automatica PS2 y fuente HTTPS prioritaria por serial; reintenta caratulas faltantes. Texturas HD PS1 768x768, PS2 640x896, PS3/BDISO 768x896, cache selectiva, conexiones HTTPS reutilizadas, imagen original preferida. Descarga automatica PS3, lectura PARAM.SFO dentro de ISO, fuentes HTTPS regionales y reintento de caratulas faltantes. Calidad real depende de la fuente. Pruebas automatizadas; no probado en hardware.'
-          sha="$(sha256sum MI_PS3_CFW_HD_PS3_COVERS_FIX.pkg | cut -d' ' -f1)"
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/MI_PS3_CFW_HD_PS3_COVERS_FIX.pkg"
-          printf 'PKG_PUBLISHED=YES\nPKG_URL=%s\nPKG_SHA256=%s\nVERIFIED_SOURCE=%s\n' "$url" "$sha" "$GITHUB_SHA" > MI_PS3_CFW_HD_PS3_BUILD_REPORT.txt
+          tag="mi-ps3-iso-native-hd-upgrade-$(echo "$GITHUB_SHA" | cut -c1-8)"
+          gh release create "$tag" MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'MI PS3 V15.79 - PS3ISO Native HD Upgrade' --notes 'Instalar encima de SPKF00001 sin desinstalar. Solo EBOOT, icono y SFO. Multidisco: elegir UN disco y confirmar. Arcade: bloquear BIOS y parents con clones instalados. ISO fragmentadas: preflight; operaciones parciales reportadas y biblioteca reescaneada. BDISO NTFS con guardas independientes y pruebas simuladas. Conserva motores y caratulas. PS2 ISO interna por Cobra, sin dependencia de PS2 Classics. Crea GAMES, GAMEZ, PS3ISO, PS2ISO, PSXISO, PSXGAMES, BDISO, SNES, ARCADE y ARCADE/COVERS en el HDD interno al abrir MI PS3. No cambia archivos existentes. Descarga automatica PS2 y fuente HTTPS prioritaria por serial; reintenta caratulas faltantes. Texturas HD PS1 768x768, PS2 640x896, PS3/BDISO 768x896, cache selectiva, conexiones HTTPS reutilizadas, imagen original preferida. Descarga automatica PS3, lectura PARAM.SFO dentro de ISO, fuentes HTTPS regionales y reintento de caratulas faltantes. Solo ISO PS3: fuente coverHQ nativa, reemplazo visual solo con mejor resolucion comprobada, validacion de decodificacion, archivo por ISO y nueva cache. Se preservan originales compartidos y todas las otras plataformas. Calidad real depende de la fuente. Pruebas automatizadas; no probado en hardware.'
+          sha="$(sha256sum MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg | cut -d' ' -f1)"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/MI_PS3_CFW_PS3ISO_NATIVE_HD.pkg"
+          printf 'PKG_PUBLISHED=YES\nPKG_URL=%s\nPKG_SHA256=%s\nVERIFIED_SOURCE=%s\n' "$url" "$sha" "$GITHUB_SHA" > MI_PS3_CFW_PS3ISO_HD_BUILD_REPORT.txt
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add MI_PS3_CFW_HD_PS3_BUILD_REPORT.txt
+          git add MI_PS3_CFW_PS3ISO_HD_BUILD_REPORT.txt
           git commit -m 'Publish verified MI PS3 CFW PS2 PKG link and SHA'
-          git push origin HEAD:refs/heads/feature/mi-ps3-cfw-hd-ps3-cover-repair
+          git push origin HEAD:refs/heads/feature/mi-ps3-iso-native-hd-upgrade
 
   report-build-failure:
     needs: build-verified-pkg
@@ -318,12 +356,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          echo "MI PS3 PKG NOT RELEASED; build or validation failed" > MI_PS3_CFW_HD_PS3_BUILD_FAILURE.txt
-          echo "RUN_ID=$GITHUB_RUN_ID" >> MI_PS3_CFW_HD_PS3_BUILD_FAILURE.txt
-          echo "WORKFLOW_URL=https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> MI_PS3_CFW_HD_PS3_BUILD_FAILURE.txt
-          gh run view "$GITHUB_RUN_ID" --log-failed 2>&1 | tail -n 120 >> MI_PS3_CFW_HD_PS3_BUILD_FAILURE.txt || true
+          echo "MI PS3 PKG NOT RELEASED; build or validation failed" > MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt
+          echo "RUN_ID=$GITHUB_RUN_ID" >> MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt
+          echo "WORKFLOW_URL=https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt
+          gh run view "$GITHUB_RUN_ID" --log-failed 2>&1 | tail -n 120 >> MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt || true
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add MI_PS3_CFW_HD_PS3_BUILD_FAILURE.txt
+          git add MI_PS3_CFW_PS3ISO_HD_BUILD_FAILURE.txt
           git commit -m 'Report MI PS3 package validation blocker'
-          git push origin HEAD:refs/heads/feature/mi-ps3-cfw-hd-ps3-cover-repair
+          git push origin HEAD:refs/heads/feature/mi-ps3-iso-native-hd-upgrade
