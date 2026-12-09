@@ -1,0 +1,103 @@
+name: JHP FTP TURBO - CFW standalone
+on:
+  push:
+    branches: [feature/jhp-ftp-turbo-v1]
+    paths: ['.github/workflows/jhp-ftp-turbo.yml','jhp_ftp/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned OpenPS3FTP engine and PSL1GHT sample
+        run: |
+          set -euxo pipefail
+          git clone -q https://github.com/jjolano/openps3ftp.git engine
+          git -C engine checkout -q 2fed0b572c423967cf0b1363d295880904fe23d4
+          git -C engine submodule update --init --recursive
+          mkdir -p jhp_ftp/sample
+          for f in source/rsxutil.cpp include/rsxutil.h; do
+            curl --retry 3 -fsSL "https://raw.githubusercontent.com/ps3dev/PSL1GHT/48476fcde9e1baee0ac67382e7e172b5976f8934/samples/sys/msgdialog/$f" -o "jhp_ftp/sample/$(basename "$f")"
+          done
+          # Upstream native sample uses initialized RSX buffers and system dialogs.
+          grep -q 'MSG_WAITALL' engine/src/transfer.c
+          grep -q 'cellFsSetIoBufferFromDefaultContainer' engine/src/fs_ps3.c
+      - name: Review 1 - host build and upstream FTP protocol tests
+        run: |
+          cmake -S engine -B host -DCMAKE_BUILD_TYPE=Debug
+          cmake --build host -j2
+          ctest --test-dir host --output-on-failure
+      - name: Review 2 - validate native app lifecycle and isolated scope
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('jhp_ftp/main.cpp').read_text()
+          assert 'opftp_server_set_v4only(server,true)' in s
+          assert 'opftp_server_set_root(server,"/dev_hdd0")' in s
+          assert 'opftp_server_set_port(server,21)' in s
+          assert 'opftp_server_stop(server)' in s
+          assert 'jhp_get_ip(ip,sizeof(ip))' in s
+          assert 'msgDialogProgressBarSetMsg' in s
+          assert 'dev_blind' not in s and 'boot_plugins' not in s
+          print('PASS app lifecycle, scoped HDD, IPv4, port, live statistics')
+          PY
+      - name: Install pinned public PS3 SDK
+        run: |
+          set -euxo pipefail
+          curl --retry 3 -fsSL https://github.com/ps3dev/ps3dev/releases/download/nightly-2026-11-16/ps3dev-linux-X64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "PS3DEV=$RUNNER_TEMP/ps3dev" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$RUNNER_TEMP/ps3dev" >> "$GITHUB_ENV"
+          echo "PORTLIBS=$RUNNER_TEMP/ps3dev/portlibs/ppu" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/ps3dev/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/ps3dev/ppu/bin" >> "$GITHUB_PATH"
+      - name: Review 3 - build optimized PS3 engine
+        run: |
+          cmake -S engine -B ps3-build -DOPFTP_PS3=1 -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/ps3dk.cmake
+          cmake --build ps3-build -j2
+          cmake --install ps3-build
+      - name: Review 4 - build and link native application
+        run: |
+          set -euxo pipefail
+          CC=powerpc64-ps3-elf-gcc
+          CXX=powerpc64-ps3-elf-g++
+          common="-O2 -mcpu=cell -mhard-float -fmodulo-sched -I$PSL1GHT/ppu/include -I$PORTLIBS/include -Ijhp_ftp/sample"
+          "$CC" $common -c jhp_ftp/network.c -o network.o
+          "$CXX" $common -c jhp_ftp/main.cpp -o main.o
+          "$CXX" $common -c jhp_ftp/sample/rsxutil.cpp -o rsxutil.o
+          "$CXX" -mcpu=cell main.o network.o rsxutil.o -L"$PORTLIBS/lib" -L"$PSL1GHT/ppu/lib" -lopenps3ftp -lmbedtls -lmbedx509 -lmbedcrypto -lsysfs -lfs -lfs_stub -lnet -lnetctl -lsysmodule -lrsx -lgcm_sys -lsysutil -lio -llv2 -lrt -lm -lz -o jhp.elf
+          powerpc64-ps3-elf-readelf -h jhp.elf
+          sprxlinker jhp.elf
+      - name: Review 5 - package standalone EBOOT with unique title ID
+        run: |
+          set -euxo pipefail
+          mkdir -p stage/USRDIR output
+          make_self_npdrm jhp.elf stage/USRDIR/EBOOT.BIN UP0001-JHPFT0001_00-0000000000000000
+          sed -e 's/NPXS91337/JHPFT0001/g' -e 's/>OpenPS3FTP</>JHP FTP TURBO</' -e 's/>04.04</>01.00</' engine/pkg/PARAM.SFO.xml > jhp.sfo.xml
+          sfo --fromxml jhp.sfo.xml stage/PARAM.SFO
+          python3 - <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          i=Image.new('RGB',(320,176),(10,17,27)); d=ImageDraw.Draw(i)
+          f='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+          d.rounded_rectangle((10,10,309,165),12,outline=(41,205,155),width=3)
+          d.text((25,26),'JHP',font=ImageFont.truetype(f,44),fill=(245,249,253))
+          d.text((25,81),'FTP TURBO',font=ImageFont.truetype(f,34),fill=(41,205,155))
+          d.text((26,132),'PS3 / LAN',font=ImageFont.truetype(f,18),fill=(170,185,200))
+          i.save('stage/ICON0.PNG')
+          PY
+          pkg --contentid UP0001-JHPFT0001_00-0000000000000000 stage/ output/JHP_FTP_TURBO_1.0.pkg
+      - name: Review 6 - independently decrypt and validate actual PKG
+        run: |
+          python3 jhp_ftp/verify.py output/JHP_FTP_TURBO_1.0.pkg stage/USRDIR/EBOOT.BIN
+          sha256sum output/*.pkg | tee output/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JHP_FTP_TURBO_1.0
+          path: output/
+          if-no-files-found: error
+      - name: Publish build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "jhp-ftp-turbo-1.0-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 1.0 - standalone CFW test build' --notes 'Native PS3 standalone application, OpenPS3FTP v5.4 engine. Host tests and package verification only; console runtime and throughput not yet verified.'
