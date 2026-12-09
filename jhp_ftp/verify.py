@@ -42,8 +42,13 @@ digest=hashlib.sha1(original).digest()[:16]
 meta[64:80]=digest
 meta[80:96]=bytes(x^255 for x in digest)
 meta[96:112]=bytes(x^0xaa^(1 if i==15 else 0) for i,x in enumerate(meta[80:96]))
-expected[off:off+128]=meta
-assert files["USRDIR/EBOOT.BIN"]==expected, "Unexpected EBOOT modification"
+if original[:9]==b"SCE\x00\x00\x00\x00\x02\x80":
+    expected[off:off+128]=meta
+# pkg.c rounds NPDRM SELF size up to a 64-byte boundary plus 0x30.
+reported=((len(original)-0x30+63)&~63)+0x30
+expected.extend(bytes(reported-len(expected)))
+actual=files["USRDIR/EBOOT.BIN"]
+assert actual==expected, ("Unexpected EBOOT modification",len(original),len(actual),len(expected),[(i,a,b) for i,(a,b) in enumerate(zip(actual,expected)) if a!=b][:20])
 assert files["ICON0.PNG"]==Path(sys.argv[2]).parents[1].joinpath("ICON0.PNG").read_bytes()
 assert files["PARAM.SFO"]==Path(sys.argv[2]).parents[1].joinpath("PARAM.SFO").read_bytes()
 assert files["ICON0.PNG"][16:24]==struct.pack(">II",320,176)
