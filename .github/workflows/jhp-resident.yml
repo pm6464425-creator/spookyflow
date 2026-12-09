@@ -29,9 +29,9 @@ jobs:
           curl --retry 3 -fsSL "$rel/ps3dev-ppu.tar.xz" | tar xJ -C "$RUNNER_TEMP/sdk"
           curl --retry 3 -fsSL "$rel/ps3-sdk-v0.35.0-windows-x86_64.zip" -o "$RUNNER_TEMP/sdk.zip"
           unzip -q "$RUNNER_TEMP/sdk.zip" -d "$RUNNER_TEMP/win"
-          specs=$(find "$RUNNER_TEMP/win" -name lv2-prx.specs | head -n1)
-          test -n "$specs"
-          sdk=$(dirname "$(dirname "$(dirname "$specs")")")
+          sdk="$RUNNER_TEMP/win/ps3-sdk-v0.35.0-windows-x86_64"
+          test -f "$sdk/cmake/ps3-ppu-toolchain.cmake"
+          test -f "$sdk/ppu/lib/lv2-prx.specs"
           dev=$(dirname "$(dirname "$(dirname "$(find "$RUNNER_TEMP/sdk" -type f -name powerpc64-ps3-elf-gcc | head -n1)")")")
           test -x "$dev/ppu/bin/powerpc64-ps3-elf-gcc"
           test -d "$sdk/ppu/include"
