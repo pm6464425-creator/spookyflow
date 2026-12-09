@@ -92,6 +92,13 @@ s=replace(s,'    if (fs->open(fs->ctx, j->path, flags, 0644, &fd) != 0)\n       
         int e=errno; jhp_diag("OPEN_ERROR errno=%d",e); return -e;
     }
     jhp_diag("OPEN_OK fd=%d",fd);''')
+s=replace(s,'/* ---- STOR / APPE ---- */',Path("jhp_ftp/pipeline.inc").read_text()+'\n/* ---- STOR / APPE ---- */')
+s=replace(s,'    char* buf = malloc(TRANSFER_BUF);\n    if (!buf) { fs->close(fs->ctx, fd); return -ENOMEM; }\n    size_t pending=0;', '''    int pipeline_rc=jhp_pipeline(fs,j,fd,bytes);
+    if(pipeline_rc!=-ENOTSUP)return pipeline_rc;
+    jhp_diag("UPLOAD_FALLBACK reason=resources");
+    char* buf = malloc(TRANSFER_BUF);
+    if (!buf) { fs->close(fs->ctx, fd); return -ENOMEM; }
+    size_t pending=0;''')
 p.write_text(s)
 p=Path("engine/src/datachan.c")
 s=p.read_text().replace('#include "opftp.h"','#include "opftp.h"\n#include "jhp_diag.h"',1)
@@ -104,6 +111,12 @@ s=s.replace(old,'''        if(opftp_set_nonblock(fd)!=0) {
         jhp_diag("DATA_NONBLOCK_OK fd=%d",fd);''')
 s=replace(s,'    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));','''    int nd=setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
     int nd_err=nd?errno:0;
+#ifdef OPFTP_PS3
+    int requested=256*1024;
+    int br=setsockopt(fd,SOL_SOCKET,SO_RCVBUF,&requested,sizeof(requested));
+    int be=br?errno:0;
+    jhp_diag("TCP_TUNE requested_rcv=%d rc=%d errno=%d",requested,br,be);
+#endif
     int rcv=0,snd=0; socklen_t z=sizeof(int);
     int rr=getsockopt(fd,SOL_SOCKET,SO_RCVBUF,&rcv,&z);
     z=sizeof(int); int sr=getsockopt(fd,SOL_SOCKET,SO_SNDBUF,&snd,&z);

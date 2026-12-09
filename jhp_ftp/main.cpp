@@ -56,11 +56,10 @@ static unsigned long long delta(const opftp_snapshot_t* a,const opftp_snapshot_t
     return n;
 }
 int main() {
-    remove(JHP_DIAG_PATH ".prev");
-    rename(JHP_DIAG_PATH,JHP_DIAG_PATH ".prev");
-    jhp_diag("JHP FTP TURBO 1.1 START target_MBps=30 scope=/dev_hdd0");
+    int diag_ready=jhp_diag_start();
+    jhp_diag("JHP FTP TURBO 1.2 START target_MBps=30 scope=/dev_hdd0");
     void* host=memalign(1024*1024,HOST_SIZE);
-    if(!host) return 1;
+    if(!host) { jhp_diag_stop(); return 1; }
     init_screen(host,HOST_SIZE);
     ioPadInit(1);
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0,sys_cb,NULL);
@@ -68,6 +67,7 @@ int main() {
     memset(color_buffer[0],0x18,display_height*color_pitch);
     memset(color_buffer[1],0x18,display_height*color_pitch);
     frame();
+    if(diag_ready!=0) alert("JHP FTP TURBO\nNo se pudo iniciar el registro de diagnostico.");
     if(jhp_net_start()!=0) { alert("JHP FTP TURBO\nError al iniciar la red. Revisa la conexion Ethernet."); goto finish; }
     {
         char ip[16]={0};
@@ -93,11 +93,12 @@ int main() {
             snprintf(message,sizeof(message),"JHP FTP TURBO\nNo se pudo iniciar el puerto 21 (error %d).\nDesactiva otros servidores FTP y vuelve a abrir.",rc);
             opftp_server_destroy(server); alert(message); goto net_finish;
         }
-        snprintf(message,sizeof(message),"JHP FTP TURBO 1.1\nSERVIDOR FTP ACTIVO\nIP: %s   Puerto: 21\nFileZilla: FTP normal, acceso anonimo\nRaiz: disco interno /dev_hdd0\nISO: carpeta /PS3ISO\nMantener abierta esta aplicacion. Pulsa PS para salir.",ip);
+        snprintf(message,sizeof(message),"JHP FTP TURBO 1.2\nSERVIDOR FTP ACTIVO\nIP: %s   Puerto: 21\nFileZilla: FTP normal, acceso anonimo\nRaiz: disco interno /dev_hdd0\nISO: carpeta /PS3ISO\nMantener abierta esta aplicacion. Pulsa PS para salir.",ip);
         dialog_closed=0;
         rc=msgDialogOpen2((msgType)(MSG_DIALOG_NORMAL|MSG_DIALOG_SINGLE_PROGRESSBAR|MSG_DIALOG_DISABLE_CANCEL_ON),message,dlg_cb,NULL,NULL);
         if(rc==0) {
             uint64_t last=usec(), last_diag=last;
+            unsigned activity=0;
             opftp_server_snapshot(server,&previous);
             msgDialogProgressBarSetMsg(0,"Esperando conexion...");
             while(!quit&&!dialog_closed) {
@@ -108,18 +109,30 @@ int main() {
                     unsigned long long up=delta(&current,&previous,"STOR")+delta(&current,&previous,"APPE");
                     unsigned long long down=delta(&current,&previous,"RETR");
                     double dt=(double)(now-last);
-                    snprintf(stats,sizeof(stats),"PC > PS3: %.1f MB/s | PS3 > PC: %.1f MB/s | Clientes: %d",(double)up/dt,(double)down/dt,current.num_clients);
-                    msgDialogProgressBarSetMsg(0,stats);
-                    unsigned pct=0; bool known=false;
+                    unsigned pct=0; bool known=false,active=false;
+                    unsigned long long transferred=0;
                     for(int i=0;i<current.num_clients && i<OPFTP_SNAPSHOT_MAX_CLIENTS;i++){
                         const opftp_snapshot_client_t* x=&current.clients[i];
-                        if(x->xfer_active&&x->xfer_total) {
+                        if(!x->xfer_active || (!strcmp(x->xfer_op,"LIST")))continue;
+                        active=true;transferred+=x->xfer_bytes;
+                        if(!known && x->xfer_total && !strcmp(x->xfer_op,"RETR")) {
                             double p=100.0*(double)x->xfer_bytes/(double)x->xfer_total;
-                            pct=(unsigned)(p>100.0?100.0:p); known=true; break;
+                            pct=(unsigned)(p>100.0?100.0:p);known=true;
                         }
                     }
+                    if(active && !known){
+                        activity=(activity+13)%100;
+                        pct=activity;
+                        snprintf(stats,sizeof(stats),"Actividad | %.1f MB | Subida %.1f MB/s",(double)transferred/1000000.0,(double)up/dt);
+                    }else if(active){
+                        snprintf(stats,sizeof(stats),"%u%% | %.1f MB | Bajada %.1f MB/s",pct,(double)transferred/1000000.0,(double)down/dt);
+                    }else{
+                        activity=0;
+                        snprintf(stats,sizeof(stats),"En espera | Clientes: %d",current.num_clients);
+                    }
+                    msgDialogProgressBarSetMsg(0,stats);
                     msgDialogProgressBarReset(0);
-                    if(known) msgDialogProgressBarInc(0,pct);
+                    if(active)msgDialogProgressBarInc(0,pct);
                     if(now-last_diag>=5000000ULL) {
                         jhp_diag("HEARTBEAT clients=%d upload_MBps=%.2f download_MBps=%.2f",(int)current.num_clients,(double)up/dt,(double)down/dt);
                         for(int i=0;i<current.num_clients && i<OPFTP_SNAPSHOT_MAX_CLIENTS;i++) {
@@ -149,5 +162,6 @@ finish:
     ioPadEnd();
     gcmSetWaitFlip(context); rsxFinish(context,1);
     free(host);
+    jhp_diag_stop();
     return 0;
 }

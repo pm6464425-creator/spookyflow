@@ -30,6 +30,9 @@ jobs:
           cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -S engine -B host -DCMAKE_BUILD_TYPE=Debug
           cmake --build host -j2
           ctest --test-dir host --output-on-failure
+          driver=$(find host -type f -name ftp_server_main -perm -111 | head -n1)
+          test -n "$driver"
+          python3 jhp_ftp/test_pipeline.py "$driver"
       - name: Review 2 - validate native app lifecycle and isolated scope
         run: |
           python3 - <<'PY'
@@ -68,9 +71,10 @@ jobs:
           CXX=powerpc64-ps3-elf-g++
           common="-O2 -mcpu=cell -mhard-float -fmodulo-sched -I$PSL1GHT/ppu/include -I$PORTLIBS/include -Ijhp_ftp/sample"
           "$CC" $common -c jhp_ftp/network.c -o network.o
+          "$CC" $common -c jhp_ftp/diag.c -o diag.o
           "$CXX" $common -c jhp_ftp/main.cpp -o main.o
           "$CXX" $common -c jhp_ftp/sample/rsxutil.cpp -o rsxutil.o
-          "$CXX" -mcpu=cell main.o network.o rsxutil.o -L"$PORTLIBS/lib" -L"$PSL1GHT/ppu/lib" -lopenps3ftp -lmbedtls -lmbedx509 -lmbedcrypto -lsysfs -lnet -lnetctl -lsysmodule -lrsx -lgcm_sys -lsysutil -lio -llv2 -lrt -lm -lz -o jhp.elf
+          "$CXX" -mcpu=cell main.o network.o diag.o rsxutil.o -L"$PORTLIBS/lib" -L"$PSL1GHT/ppu/lib" -lopenps3ftp -lmbedtls -lmbedx509 -lmbedcrypto -lsysfs -lnet -lnetctl -lsysmodule -lrsx -lgcm_sys -lsysutil -lio -llv2 -lrt -lm -lz -o jhp.elf
           powerpc64-ps3-elf-readelf -h jhp.elf
           sprxlinker jhp.elf
       - name: Review 5 - package standalone EBOOT with unique title ID
@@ -78,21 +82,21 @@ jobs:
           set -euxo pipefail
           mkdir -p stage/USRDIR output
           make_self_npdrm jhp.elf stage/USRDIR/EBOOT.BIN UP0001-JHPFT0001_00-0000000000000000
-          sed -e 's/NPXS91337/JHPFT0001/g' -e 's/>OpenPS3FTP</>JHP FTP TURBO</' -e 's/>04.04</>01.01</' engine/pkg/PARAM.SFO.xml > jhp.sfo.xml
+          sed -e 's/NPXS91337/JHPFT0001/g' -e 's/>OpenPS3FTP</>JHP FTP TURBO</' -e 's/>04.04</>01.02</' engine/pkg/PARAM.SFO.xml > jhp.sfo.xml
           sfo --fromxml jhp.sfo.xml stage/PARAM.SFO
           python3 jhp_ftp/icon.py
-          pkg --contentid UP0001-JHPFT0001_00-0000000000000000 stage/ output/JHP_FTP_TURBO_1.1.pkg
+          pkg --contentid UP0001-JHPFT0001_00-0000000000000000 stage/ output/JHP_FTP_TURBO_1.2.pkg
       - name: Review 6 - independently decrypt and validate actual PKG
         run: |
-          python3 jhp_ftp/verify.py output/JHP_FTP_TURBO_1.1.pkg stage/USRDIR/EBOOT.BIN
+          python3 jhp_ftp/verify.py output/JHP_FTP_TURBO_1.2.pkg stage/USRDIR/EBOOT.BIN
           sha256sum output/*.pkg | tee output/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: JHP_FTP_TURBO_1.1
+          name: JHP_FTP_TURBO_1.2
           path: output/
           if-no-files-found: error
       - name: Publish build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "jhp-ftp-turbo-1.1-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 1.1 - standalone CFW test build' --notes 'Targeted upload fix and persistent diagnostic log. Host tests and package verification only; PS3 runtime and 30 MB/s target not yet verified.'
+          gh release create "jhp-ftp-turbo-1.2-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 1.2 - standalone CFW test build' --notes 'Parallel upload pipeline, bounded asynchronous diagnostics and activity display. Host tests and package verification only; PS3 runtime and 30 MB/s target not yet verified.'
