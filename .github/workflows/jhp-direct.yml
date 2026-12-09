@@ -106,17 +106,36 @@ jobs:
           assert b'/dev_hdd0/JHP_FTP_TURBO/ARRANQUE.txt' in raw
           assert b'RUNTIME_READY' in raw and b'FTP_LISTEN_OK' in raw
           assert b'NATIVE_THREAD_CREATE_ENTER' in raw and b'NATIVE_THREAD_ENTER' in raw
-          assert b'MODULE_START_2_3' in raw
+          assert b'MODULE_START_2_4' in raw
+          assert b'RESIDENT_HEAP_BYTES' in raw and b'RING_SELFTEST_OK' in raw
+          # Validate actual writable PT_LOAD memory size and arena symbols.
+          phoff=struct.unpack_from('>Q',raw,32)[0]
+          phentsize,phnum=struct.unpack_from('>HH',raw,54)
+          rw=[]
+          for i in range(phnum):
+              off=phoff+i*phentsize
+              typ,flags,fo,va,pa,fs,ms,align=struct.unpack_from('>IIQQQQQQ',raw,off)
+              if typ==1 and flags&2:
+                  rw.append((va,va+ms,fs,ms,flags))
+          assert len(rw)==1 and not (rw[0][4]&1)
+          assert rw[0][3]>=768*1024+1024*1024+65535
+          symbols=Path('resident-build/symbols.txt').read_text().splitlines()
+          for name,size in [('control_arena',768*1024+15),('transfer_arena',1024*1024+65535)]:
+              matches=[l.split() for l in symbols if l.split()[-1:]==[name]]
+              assert len(matches)==1,(name,matches)
+              address=int(matches[0][0],16)
+              assert rw[0][0]<=address and address+size<=rw[0][1],(name,address,rw)
+          print('PASS separate bounded control and ring storage within relocated writable segment',rw)
           print('PASS direct signed module, raw PRX identity, matching boot path, diagnostic path, no PKG dependency',len(b))
           PY
           (cd output && sha256sum JHP_FTP_TURBO.sprx boot_plugins.txt > SHA256.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: JHP_FTP_TURBO_2.3_DIRECT
+          name: JHP_FTP_TURBO_2.4_DIRECT
           path: output/
           if-no-files-found: error
       - name: Publish direct hardware-test release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "jhp-ftp-turbo-2.3-direct-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 2.3 DIRECT - Cobra hardware qualification' --notes 'No PKG dependency. Copy SPRX into /dev_hdd0/JHP_FTP_TURBO/ and append the supplied line to existing boot_plugins.txt (do not overwrite existing entries). Direct first thread via native sysThreadCreate, raw-only boot trace, explicit bounded resident C runtime, fixed 256 KiB aligned default, same corrected upload engine. No automatic disk calibration. Static/host checks only; real console load and throughput not verified. Disable other FTP port 21 services without removing unrelated plugins.'
+          gh release create "jhp-ftp-turbo-2.4-direct-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 2.4 DIRECT - Cobra hardware qualification' --notes 'No PKG dependency. Copy SPRX into /dev_hdd0/JHP_FTP_TURBO/ and append the supplied line to existing boot_plugins.txt (do not overwrite existing entries). Direct first thread via native sysThreadCreate, raw-only boot trace, 768 KiB embedded control arena, separate aligned 1 MiB upload ring, no 8 MiB allocation at boot, fixed 256 KiB aligned default, same corrected upload engine. No automatic disk calibration. Static/host checks only; real console load and throughput not verified. Disable other FTP port 21 services without removing unrelated plugins.'

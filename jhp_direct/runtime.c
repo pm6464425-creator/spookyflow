@@ -14,8 +14,16 @@
 #include <sys/syscalls.h>
 #include "arena.h"
 #define BOOT "/dev_hdd0/JHP_FTP_TURBO/ARRANQUE.txt"
-#define HEAP_BYTES (8u*1024u*1024u)
-static sys_mem_addr_t arena_base;
+#define HEAP_BYTES (768u*1024u)
+#define RING_BYTES (1024u*1024u)
+#define RING_ALIGN 65536u
+/* Do not require a second process-memory allocation after Cobra loads us.
+ * Use explicit padding instead of relying on the relocated segment base
+ * preserving a large link-time alignment. */
+static unsigned char control_arena[HEAP_BYTES+15] __attribute__((aligned(16)));
+static unsigned char transfer_arena[RING_BYTES+RING_ALIGN-1] __attribute__((aligned(16)));
+static uintptr_t arena_base;
+static int ring_owned;
 static size_t arena_used;
 static int runtime_ready;
 static int trace_lock;
@@ -33,6 +41,31 @@ void jhp_boot_trace(const char *s,int rc){
         sysLv2FsWrite(fd,line,n,&written);sysLv2FsFsync(fd);sysLv2FsClose(fd);
     }
     unlock(&trace_lock);
+}
+static uintptr_t align_address(uintptr_t p,uintptr_t alignment){
+    return (p+alignment-1)&~(alignment-1);
+}
+static void *ring_address(void){
+    return (void*)align_address((uintptr_t)transfer_arena,RING_ALIGN);
+}
+/* First 1 MiB ring is already reserved in the module. Additional concurrent
+ * uploads try their own native pages; a failure preserves the engine's
+ * pre-receive fallback. Never free module memory through the kernel. */
+void *jhp_ring_alloc(size_t bytes){
+    if(!bytes||bytes>4u*1024u*1024u||bytes%RING_ALIGN)return NULL;
+    int expected=0;
+    if(bytes<=RING_BYTES&&__atomic_compare_exchange_n(&ring_owned,&expected,1,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+        return ring_address();
+    sys_mem_addr_t addr=0;
+    int rc=sys_memory_allocate((uint32_t)bytes,SYS_MEMORY_PAGE_SIZE_64K,&addr);
+    if(rc||!addr)return NULL;
+    if((uintptr_t)addr&(RING_ALIGN-1)){sys_memory_free(addr);return NULL;}
+    return (void*)(uintptr_t)addr;
+}
+void jhp_ring_free(void *p){
+    if(!p)return;
+    if(p==ring_address()){__atomic_store_n(&ring_owned,0,__ATOMIC_RELEASE);return;}
+    sys_memory_free((sys_mem_addr_t)(uintptr_t)p);
 }
 static caddr_t jhp_sbrk(struct _reent *r,ptrdiff_t delta){
     size_t old;
@@ -81,9 +114,10 @@ void jhp_reent_release(void){
 }
 int jhp_runtime_init(void){
     if(runtime_ready)return 0;
-    int rc=sys_memory_allocate(HEAP_BYTES,SYS_MEMORY_PAGE_SIZE_1M,&arena_base);
-    if(rc){jhp_boot_trace("HEAP_ALLOC_FAIL",rc);return rc;}
+    arena_base=align_address((uintptr_t)control_arena,16);
     arena_used=0;
+    jhp_boot_trace("RESIDENT_HEAP_BYTES",(int)HEAP_BYTES);
+    jhp_boot_trace("RESIDENT_RING_BYTES",(int)RING_BYTES);
     WIRE(close_r);WIRE(open_r);WIRE(read_r);WIRE(write_r);
     WIRE(lseek_r);WIRE(lseek64_r);WIRE(fstat_r);WIRE(fstat64_r);
     WIRE(stat_r);WIRE(stat64_r);WIRE(isatty_r);
@@ -100,11 +134,23 @@ int jhp_runtime_init(void){
     memset(p,0x5a,4096);free(p);
     char b[40];int n=snprintf(b,sizeof(b),"%s %u %.2f","JHP",256u,22.5);
     if(n!=13||strcmp(b,"JHP 256 22.50")){jhp_boot_trace("FORMAT_FAIL",n);return -1;}
+    void *ring=jhp_ring_alloc(RING_BYTES);
+    if(!ring||((uintptr_t)ring&(RING_ALIGN-1))){
+        jhp_ring_free(ring);jhp_boot_trace("RING_SELFTEST_FAIL",-1);return -1;
+    }
+    /* Touch each page to verify the full relocated data region is writable. */
+    volatile unsigned char *q=ring;
+    for(size_t i=0;i<RING_BYTES;i+=RING_ALIGN)q[i]=(unsigned char)(i/RING_ALIGN+1);
+    for(size_t i=0;i<RING_BYTES;i+=RING_ALIGN)if(q[i]!=(unsigned char)(i/RING_ALIGN+1)){
+        jhp_ring_free(ring);jhp_boot_trace("RING_SELFTEST_FAIL",-2);return -1;
+    }
+    jhp_ring_free(ring);
+    jhp_boot_trace("RING_SELFTEST_OK",0);
     jhp_boot_trace("RUNTIME_READY",0);return 0;
 }
 void jhp_runtime_finish(void){
     /* Only after the server and logger have stopped and all worker threads
      * joined. This image is not restarted without unloading it. */
     jhp_reent_release();
-    if(runtime_ready){runtime_ready=0;int rc=sys_memory_free(arena_base);jhp_boot_trace("HEAP_RELEASE",rc);}
+    if(runtime_ready){runtime_ready=0;jhp_boot_trace("RESIDENT_HEAP_STOP",0);}
 }
