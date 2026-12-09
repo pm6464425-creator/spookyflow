@@ -1,0 +1,28 @@
+"""2.2: keep all transfer and route patches; fix only resident startup/runtime."""
+from pathlib import Path
+p=Path("jhp_resident/resident.c")
+s=p.read_text()
+def once(a,b):
+    global s
+    assert s.count(a)==1,(a,s.count(a))
+    s=s.replace(a,b,1)
+once("SYS_MODULE_INFO(jhp_ftp_turbo,0,2,1);","SYS_MODULE_INFO(jhp_ftp_turbo,0,2,2);")
+once("static atomic_int stopping,done;","static atomic_int stopping,done;\nextern void jhp_boot_trace(const char*,int);\nextern int jhp_runtime_init(void);\nextern void jhp_runtime_finish(void);")
+once("    sysLv2FsUnlink(STATE);\n    if(jhp_diag_start()!=0)goto finish;","    jhp_boot_trace(\"SUPERVISOR_ENTER\",0);\n    sysLv2FsUnlink(STATE);\n    if(jhp_runtime_init()!=0)goto finish;\n    int diag_rc=jhp_diag_start();\n    jhp_boot_trace(\"DIAG_START\",diag_rc);")
+once("JHP FTP TURBO 2.1 DIRECT START","JHP FTP TURBO 2.2 DIRECT START")
+once("        server=opftp_server_create(&cb);if(!server)break;","        jhp_boot_trace(\"FTP_CREATE\",(int)attempt);\n        server=opftp_server_create(&cb);if(!server){jhp_boot_trace(\"FTP_CREATE_FAIL\",-1);break;}")
+once("        if(!rc){set_ready();break;}","        jhp_boot_trace(rc?\"FTP_LISTEN_FAIL\":\"FTP_LISTEN_OK\",rc);\n        if(!rc){set_ready();break;}")
+once("finish:\n    atomic_store","finish:\n    jhp_runtime_finish();\n    atomic_store")
+once("    atomic_store(&stopping,0);atomic_store(&done,0);","    jhp_boot_trace(\"MODULE_START\",b);\n    atomic_store(&stopping,0);atomic_store(&done,0);")
+once("    int result=rc?SYS_PRX_NO_RESIDENT:SYS_PRX_RESIDENT;","    jhp_boot_trace(\"THREAD_CREATE\",rc);\n    int result=rc?SYS_PRX_NO_RESIDENT:SYS_PRX_RESIDENT;")
+p.write_text(s)
+p=Path("engine/src/thread.c")
+s=p.read_text()
+assert s.count("    sys_ppu_thread_exit(0);")==1
+s=s.replace("    sys_ppu_thread_exit(0);","    extern void jhp_reent_release(void);\n    jhp_reent_release();\n    sys_ppu_thread_exit(0);")
+p.write_text(s)
+p=Path("engine/src/server.c")
+s=p.read_text()
+assert s.count("JHP FTP TURBO 2.1 DIRECT ready.")==1
+p.write_text(s.replace("JHP FTP TURBO 2.1 DIRECT ready.","JHP FTP TURBO 2.2 DIRECT ready."))
+print("PASS native runtime initialization before malloc/diagnostics/FTP, raw boot trace, thread reentrancy cleanup")

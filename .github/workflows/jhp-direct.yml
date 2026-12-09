@@ -37,6 +37,9 @@ jobs:
           python3 jhp_resident/resident_patch.py
           python3 jhp_resident/prepare.py
           python3 jhp_direct/prepare_direct.py
+          python3 jhp_direct/prepare_runtime.py
+          cc -std=c11 -Wall -Wextra -Werror -O2 jhp_direct/test_arena.c -o /tmp/jhp_arena
+          /tmp/jhp_arena
       - name: Install pinned native PRX toolchain
         run: |
           set -euxo pipefail
@@ -69,10 +72,14 @@ jobs:
           mkdir -p resident-build
           CC=powerpc64-ps3-elf-gcc
           common="-std=gnu11 -O2 -mcpu=cell -mhard-float -fno-jump-tables -fno-stack-protector -DOPFTP_PS3=1 -I$PS3DK/ppu/include -Iengine/include -Iengine/src -Ijhp_resident"
-          for src in jhp_resident/resident.c jhp_resident/diag.c jhp_resident/disk.c engine/src/{thread,pollset,resolve,listing,utf8,fs_mem,fs_rooted,fs_ps3,client,dispatch,transfer,datachan,commands,server,tls}.c; do
+          for src in jhp_direct/runtime.c jhp_resident/resident.c jhp_resident/diag.c jhp_resident/disk.c engine/src/{thread,pollset,resolve,listing,utf8,fs_mem,fs_rooted,fs_ps3,client,dispatch,transfer,datachan,commands,server,tls}.c; do
             "$CC" $common -c "$src" -o "resident-build/$(basename "$src" .c).o"
           done
           "$CC" -specs="$PS3DK/ppu/lib/lv2-prx.specs" -nostartfiles -Wl,-q -Wl,-T,"$PS3DK/ppu/lib/lv2-prx.ld" resident-build/*.o "$PS3DK/ppu/lib/lv2-prx-crt.o" -L"$PS3DK/ppu/lib" -llv2prx -lsysfs -lnet -llv2 -lrt -lm -o resident-build/jhp.elf
+          powerpc64-ps3-elf-nm resident-build/jhp.elf > resident-build/symbols.txt
+          grep -E " [Tt] jhp_runtime_init$" resident-build/symbols.txt
+          grep -E " [Tt] __getreent$" resident-build/symbols.txt
+          grep -E " [Tt] jhp_boot_trace$" resident-build/symbols.txt
           prx-gen build resident-build/jhp.elf -o resident-build/jhp_ftp_turbo.prx
           prx-gen check resident-build/jhp_ftp_turbo.prx
           make_sprx resident-build/jhp_ftp_turbo.prx resident-build/jhp_ftp_turbo.sprx
@@ -96,16 +103,18 @@ jobs:
           assert raw[:4]==b'\x7fELF' and struct.unpack_from('>H',raw,16)[0]==0xffa4
           assert b'/dev_hdd0/JHP_FTP_TURBO/DIAGNOSTICO.txt' in raw
           assert b'/dev_hdd0/game/JHPFT0002/' not in raw
+          assert b'/dev_hdd0/JHP_FTP_TURBO/ARRANQUE.txt' in raw
+          assert b'RUNTIME_READY' in raw and b'FTP_LISTEN_OK' in raw
           print('PASS direct signed module, raw PRX identity, matching boot path, diagnostic path, no PKG dependency',len(b))
           PY
           (cd output && sha256sum JHP_FTP_TURBO.sprx boot_plugins.txt > SHA256.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: JHP_FTP_TURBO_2.1_DIRECT
+          name: JHP_FTP_TURBO_2.2_DIRECT
           path: output/
           if-no-files-found: error
       - name: Publish direct hardware-test release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "jhp-ftp-turbo-2.1-direct-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 2.1 DIRECT - Cobra hardware qualification' --notes 'No PKG dependency. Copy SPRX into /dev_hdd0/JHP_FTP_TURBO/ and append the supplied line to existing boot_plugins.txt (do not overwrite existing entries). Fixed 256 KiB aligned default, same corrected upload engine. No automatic disk calibration. Static/host checks only; real console load and throughput not verified. Disable other FTP port 21 services without removing unrelated plugins.'
+          gh release create "jhp-ftp-turbo-2.2-direct-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 2.2 DIRECT - Cobra hardware qualification' --notes 'No PKG dependency. Copy SPRX into /dev_hdd0/JHP_FTP_TURBO/ and append the supplied line to existing boot_plugins.txt (do not overwrite existing entries). Explicit bounded resident C runtime, early raw boot trace, fixed 256 KiB aligned default, same corrected upload engine. No automatic disk calibration. Static/host checks only; real console load and throughput not verified. Disable other FTP port 21 services without removing unrelated plugins.'
