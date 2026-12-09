@@ -42,7 +42,7 @@ s=s[:start]+r'''    char* buf = malloc(TRANSFER_BUF);
             break;
         }
         bool report=(now-last_report>=5000);
-        if(report || disk_calls==0 || (n==0 && pending)) {
+        if(pending && (pending==TRANSFER_BUF || n<=0) && (report || disk_calls==0 || n==0)) {
             if(pending) jhp_diag("WRITE_ENTER fd=%d pending=%u rx=%llu written=%llu",fd,(unsigned)pending,(unsigned long long)received,(unsigned long long)*bytes);
         }
         if(pending && (pending==TRANSFER_BUF || n<=0)) {
@@ -114,13 +114,15 @@ p.write_text(s)
 # PSL1GHT port: isolate the unverified kernel I/O-buffer API for writes only.
 p=Path("engine/src/fs_ps3.c")
 s=p.read_text().replace('#include "opftp.h"','#include "opftp.h"\n#include "jhp_diag.h"',1)
-s=replace(s,'    cellFsSetIoBufferFromDefaultContainer(f, PS3_IO_BUFFER_SIZE,\n                                          CELL_FS_IO_BUFFER_PAGE_SIZE_64KB);','''    if(acc==OPFTP_O_RDONLY) {
+import re
+s,n=re.subn(r'    cellFsSetIoBufferFromDefaultContainer\(f,\s*PS3_IO_BUFFER_SIZE,\s*CELL_FS_IO_BUFFER_PAGE_SIZE_64KB\);','''    if(acc==OPFTP_O_RDONLY) {
         s32 br=cellFsSetIoBufferFromDefaultContainer(f, PS3_IO_BUFFER_SIZE,
                                           CELL_FS_IO_BUFFER_PAGE_SIZE_64KB);
         jhp_diag("HDD_READ_BUFFER fd=%d rc=0x%08x",f,(unsigned)br);
     } else {
         jhp_diag("HDD_WRITE_MODE fd=%d direct=1 coalesced=65536",f);
-    }''')
+    }''',s)
+assert n==1, n
 s=replace(s,'    if (cellFsWrite(fd, buf, n, &wrote) != 0) { errno = EIO; return -1; }','''    s32 rc=cellFsWrite(fd, buf, n, &wrote);
     if(rc!=0) { int e=cell_to_errno(rc); jhp_diag("FS_WRITE_RAW fd=%d requested=%llu rc=0x%08x errno=%d",fd,(unsigned long long)n,(unsigned)rc,e); errno=e; return -1; }''')
 p.write_text(s)
