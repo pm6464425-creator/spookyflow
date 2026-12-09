@@ -72,14 +72,22 @@ jobs:
           mkdir -p resident-build
           CC=powerpc64-ps3-elf-gcc
           common="-std=gnu11 -O2 -mcpu=cell -mhard-float -fno-jump-tables -fno-stack-protector -DOPFTP_PS3=1 -I$PS3DK/ppu/include -Iengine/include -Iengine/src -Ijhp_resident"
-          for src in jhp_direct/runtime.c jhp_resident/resident.c jhp_resident/diag.c jhp_resident/disk.c engine/src/{thread,pollset,resolve,listing,utf8,fs_mem,fs_rooted,fs_ps3,client,dispatch,transfer,datachan,commands,server,tls}.c; do
+          nidgen archive --input jhp_direct/vsh_allocator.yml --toolchain-bin "$PS3DEV/ppu/bin" --out-dir resident-build/stubs
+          nidgen archive --input jhp_direct/vsh_stdc.yml --toolchain-bin "$PS3DEV/ppu/bin" --out-dir resident-build/stubs
+          for src in jhp_direct/vsh_bridge.c jhp_direct/runtime.c jhp_resident/resident.c jhp_resident/diag.c jhp_resident/disk.c engine/src/{thread,pollset,resolve,listing,utf8,fs_mem,fs_rooted,fs_ps3,client,dispatch,transfer,datachan,commands,server,tls}.c; do
             "$CC" $common -c "$src" -o "resident-build/$(basename "$src" .c).o"
           done
-          "$CC" -specs="$PS3DK/ppu/lib/lv2-prx.specs" -nostartfiles -Wl,-q -Wl,-T,"$PS3DK/ppu/lib/lv2-prx.ld" resident-build/*.o "$PS3DK/ppu/lib/lv2-prx-crt.o" -L"$PS3DK/ppu/lib" -llv2prx -lsysfs -lnet -llv2 -lrt -lm -o resident-build/jhp.elf
+          "$CC" -specs="$PS3DK/ppu/lib/lv2-prx.specs" -nostartfiles -Wl,-q -Wl,-T,"$PS3DK/ppu/lib/lv2-prx.ld" resident-build/*.o "$PS3DK/ppu/lib/lv2-prx-crt.o" -L"$PS3DK/ppu/lib" -Lresident-build/stubs -ljhp_vsh_allocator_stub -ljhp_vsh_stdc_stub -llv2prx -lsysfs -lnet -llv2 -lrt -lm -o resident-build/jhp.elf
           powerpc64-ps3-elf-nm resident-build/jhp.elf > resident-build/symbols.txt
           grep -E " [TtDd] jhp_runtime_init$" resident-build/symbols.txt
           grep -E " [TtDd] __getreent$" resident-build/symbols.txt
           grep -E " [TtDd] jhp_boot_trace$" resident-build/symbols.txt
+          for sym in jhp_native_malloc jhp_native_free malloc _malloc_r free _free_r realloc _realloc_r calloc _calloc_r vsnprintf snprintf allocator_759E0635 stdc_99A72146; do
+            grep -E " [TtDd] $sym$" resident-build/symbols.txt
+          done
+          powerpc64-ps3-elf-objdump -dr resident-build/vsh_bridge.o > resident-build/vsh-bridge-disassembly.txt
+          grep -q allocator_759E0635 resident-build/vsh-bridge-disassembly.txt
+          grep -q stdc_99A72146 resident-build/vsh-bridge-disassembly.txt
           prx-gen build resident-build/jhp.elf -o resident-build/jhp_ftp_turbo.prx
           prx-gen check resident-build/jhp_ftp_turbo.prx
           make_sprx resident-build/jhp_ftp_turbo.prx resident-build/jhp_ftp_turbo.sprx
@@ -106,8 +114,11 @@ jobs:
           assert b'/dev_hdd0/JHP_FTP_TURBO/ARRANQUE.txt' in raw
           assert b'RUNTIME_READY' in raw and b'FTP_LISTEN_OK' in raw
           assert b'NATIVE_THREAD_CREATE_ENTER' in raw and b'NATIVE_THREAD_ENTER' in raw
-          assert b'MODULE_START_2_4' in raw
-          assert b'RESIDENT_HEAP_BYTES' in raw and b'RING_SELFTEST_OK' in raw
+          assert b'MODULE_START_2_5' in raw
+          assert b'VSH_ALLOC_OK' in raw and b'VSH_FORMAT_OK' in raw and b'RING_SELFTEST_OK' in raw
+          assert b'allocator\x00' in raw and b'stdc\x00' in raw
+          for nid in (0x759e0635,0x77a602dd,0xa72a7595,0xf7a14a22,0x6137d196,0x99a72146):
+              assert struct.pack('>I',nid) in raw,hex(nid)
           # Validate actual writable PT_LOAD memory size and arena symbols.
           phoff=struct.unpack_from('>Q',raw,32)[0]
           phentsize,phnum=struct.unpack_from('>HH',raw,54)
@@ -118,24 +129,24 @@ jobs:
               if typ==1 and flags&2:
                   rw.append((va,va+ms,fs,ms,flags))
           assert len(rw)==1 and not (rw[0][4]&1)
-          assert rw[0][3]>=768*1024+1024*1024+65535
+          assert rw[0][3]>=1024*1024+65535
           symbols=Path('resident-build/symbols.txt').read_text().splitlines()
-          for name,size in [('control_arena',768*1024+15),('transfer_arena',1024*1024+65535)]:
+          for name,size in [('transfer_arena',1024*1024+65535)]:
               matches=[l.split() for l in symbols if l.split()[-1:]==[name]]
               assert len(matches)==1,(name,matches)
               address=int(matches[0][0],16)
               assert rw[0][0]<=address and address+size<=rw[0][1],(name,address,rw)
-          print('PASS separate bounded control and ring storage within relocated writable segment',rw)
+          print('PASS VSH allocator and stdc imports plus aligned ring inside relocated writable segment',rw)
           print('PASS direct signed module, raw PRX identity, matching boot path, diagnostic path, no PKG dependency',len(b))
           PY
           (cd output && sha256sum JHP_FTP_TURBO.sprx boot_plugins.txt > SHA256.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: JHP_FTP_TURBO_2.4_DIRECT
+          name: JHP_FTP_TURBO_2.5_DIRECT
           path: output/
           if-no-files-found: error
       - name: Publish direct hardware-test release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "jhp-ftp-turbo-2.4-direct-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 2.4 DIRECT - Cobra hardware qualification' --notes 'No PKG dependency. Copy SPRX into /dev_hdd0/JHP_FTP_TURBO/ and append the supplied line to existing boot_plugins.txt (do not overwrite existing entries). Direct first thread via native sysThreadCreate, raw-only boot trace, 768 KiB embedded control arena, separate aligned 1 MiB upload ring, no 8 MiB allocation at boot, fixed 256 KiB aligned default, same corrected upload engine. No automatic disk calibration. Static/host checks only; real console load and throughput not verified. Disable other FTP port 21 services without removing unrelated plugins.'
+          gh release create "jhp-ftp-turbo-2.5-direct-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 2.5 DIRECT - Cobra hardware qualification' --notes 'No PKG dependency. Copy SPRX into /dev_hdd0/JHP_FTP_TURBO/ and append the supplied line to existing boot_plugins.txt (do not overwrite existing entries). Direct first thread via native sysThreadCreate, raw-only boot trace, native VSH allocator and stdc formatter as used by OpenPS3FTP v4.3a, separate aligned 1 MiB upload ring, no process heap reservation at boot, fixed 256 KiB aligned default, same corrected upload engine. No automatic disk calibration. Static/host checks only; real console load and throughput not verified. Disable other FTP port 21 services without removing unrelated plugins.'

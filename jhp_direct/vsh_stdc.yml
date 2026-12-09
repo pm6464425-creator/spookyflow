@@ -1,0 +1,8 @@
+library: stdc
+module: stdc
+archive_name: jhp_vsh_stdc
+version: 1
+import_attributes: 0x0001
+exports:
+  - name: stdc_99A72146
+    nid: '0x99a72146'

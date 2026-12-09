@@ -12,19 +12,15 @@
 #include <sys/ppu_thread.h>
 #include <sys/timer.h>
 #include <sys/syscalls.h>
-#include "arena.h"
+#include "vsh_bridge.h"
 #define BOOT "/dev_hdd0/JHP_FTP_TURBO/ARRANQUE.txt"
-#define HEAP_BYTES (768u*1024u)
 #define RING_BYTES (1024u*1024u)
 #define RING_ALIGN 65536u
 /* Do not require a second process-memory allocation after Cobra loads us.
  * Use explicit padding instead of relying on the relocated segment base
  * preserving a large link-time alignment. */
-static unsigned char control_arena[HEAP_BYTES+15] __attribute__((aligned(16)));
 static unsigned char transfer_arena[RING_BYTES+RING_ALIGN-1] __attribute__((aligned(16)));
-static uintptr_t arena_base;
 static int ring_owned;
-static size_t arena_used;
 static int runtime_ready;
 static int trace_lock;
 static void lock(int *p){while(__atomic_exchange_n(p,1,__ATOMIC_ACQUIRE))sys_timer_usleep(100);}
@@ -68,11 +64,8 @@ void jhp_ring_free(void *p){
     sys_memory_free((sys_mem_addr_t)(uintptr_t)p);
 }
 static caddr_t jhp_sbrk(struct _reent *r,ptrdiff_t delta){
-    size_t old;
-    if(!runtime_ready||arena_move(HEAP_BYTES,&arena_used,delta,&old)){
-        r->_errno=ENOMEM;return (caddr_t)-1;
-    }
-    return (caddr_t)((uintptr_t)arena_base+old);
+    /* The resident never grows the executable/newlib process heap. */
+    (void)delta;r->_errno=ENOMEM;return (caddr_t)-1;
 }
 /* Wire the pinned SDK's actual POSIX wrappers explicitly. No process exit,
  * no CRT constructors, no process-level heap initializer. */
@@ -114,9 +107,7 @@ void jhp_reent_release(void){
 }
 int jhp_runtime_init(void){
     if(runtime_ready)return 0;
-    arena_base=align_address((uintptr_t)control_arena,16);
-    arena_used=0;
-    jhp_boot_trace("RESIDENT_HEAP_BYTES",(int)HEAP_BYTES);
+    jhp_boot_trace("VSH_RUNTIME_BEGIN",0);
     jhp_boot_trace("RESIDENT_RING_BYTES",(int)RING_BYTES);
     WIRE(close_r);WIRE(open_r);WIRE(read_r);WIRE(write_r);
     WIRE(lseek_r);WIRE(lseek64_r);WIRE(fstat_r);WIRE(fstat64_r);
@@ -126,14 +117,30 @@ int jhp_runtime_init(void){
     WIRE(sys_lwmutex_lock_r);WIRE(sys_lwmutex_trylock_r);WIRE(sys_lwmutex_unlock_r);
     __syscalls.sbrk_r=jhp_sbrk;
     runtime_ready=1;
-    jhp_boot_trace("HEAP_AND_SYSCALLS_READY",0);
-    /* Exercise the actual linked malloc, alignment, errno and formatting
-     * before the FTP engine or asynchronous logger can start. */
-    void *p=malloc(4096);
-    if(!p){jhp_boot_trace("MALLOC_FAIL",errno);return -1;}
-    memset(p,0x5a,4096);free(p);
-    char b[40];int n=snprintf(b,sizeof(b),"%s %u %.2f","JHP",256u,22.5);
-    if(n!=13||strcmp(b,"JHP 256 22.50")){jhp_boot_trace("FORMAT_FAIL",n);return -1;}
+    jhp_boot_trace("VSH_ALLOC_ENTER",0);
+    /* Test the exact resident allocator imported by the old working plugin,
+     * before accessing any newlib reentrancy/TLS state. */
+    void *p=jhp_native_malloc(4096);
+    if(!p){jhp_boot_trace("VSH_ALLOC_FAIL",-1);return -1;}
+    jhp_boot_trace("VSH_ALLOC_OK",0);
+    volatile unsigned char *v=p;
+    for(unsigned i=0;i<4096;i++)v[i]=(unsigned char)i;
+    for(unsigned i=0;i<4096;i++)if(v[i]!=(unsigned char)i){
+        jhp_native_free(p);jhp_boot_trace("VSH_ALLOC_VERIFY_FAIL",-1);return -1;
+    }
+    jhp_native_free(p);
+    jhp_boot_trace("VSH_FREE_OK",0);
+    char b[80];
+    jhp_boot_trace("VSH_FORMAT_ENTER",0);
+    int n=snprintf(b,sizeof(b),"%s %u %llu %.2f","JHP",256u,4294967297ULL,22.5);
+    if(n!=24||strcmp(b,"JHP 256 4294967297 22.50")){
+        jhp_boot_trace("VSH_FORMAT_FAIL",n);return -1;
+    }
+    jhp_boot_trace("VSH_FORMAT_OK",0);
+    jhp_boot_trace("REENT_ENTER",0);
+    struct _reent *r=__getreent();
+    r->_errno=0;
+    jhp_boot_trace("REENT_OK",0);
     void *ring=jhp_ring_alloc(RING_BYTES);
     if(!ring||((uintptr_t)ring&(RING_ALIGN-1))){
         jhp_ring_free(ring);jhp_boot_trace("RING_SELFTEST_FAIL",-1);return -1;
@@ -152,5 +159,5 @@ void jhp_runtime_finish(void){
     /* Only after the server and logger have stopped and all worker threads
      * joined. This image is not restarted without unloading it. */
     jhp_reent_release();
-    if(runtime_ready){runtime_ready=0;jhp_boot_trace("RESIDENT_HEAP_STOP",0);}
+    if(runtime_ready){runtime_ready=0;jhp_boot_trace("VSH_RUNTIME_STOP",0);}
 }

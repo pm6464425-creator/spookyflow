@@ -1,0 +1,16 @@
+library: allocator
+module: allocator
+archive_name: jhp_vsh_allocator
+version: 1
+import_attributes: 0x0001
+exports:
+  - name: allocator_759E0635
+    nid: '0x759e0635'
+  - name: allocator_77A602DD
+    nid: '0x77a602dd'
+  - name: allocator_A72A7595
+    nid: '0xa72a7595'
+  - name: allocator_F7A14A22
+    nid: '0xf7a14a22'
+  - name: allocator_6137D196
+    nid: '0x6137d196'
