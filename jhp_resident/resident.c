@@ -7,6 +7,8 @@
 #include <sys/ppu_thread.h>
 #include <sys/prx.h>
 #include <sys/timer.h>
+#include <sys/file.h>
+#include <string.h>
 #include <openps3ftp/openps3ftp.h>
 #define JHP_NATIVE_APP 1
 #include "diag.h"
@@ -14,6 +16,9 @@ SYS_MODULE_INFO(jhp_ftp_turbo,0,2,0);
 SYS_MODULE_START(jhp_start);
 SYS_MODULE_STOP(jhp_stop);
 static atomic_int stopping,done;
+extern int jhp_profile_load(void);
+#define STATE "/dev_hdd0/game/JHPFT0002/USRDIR/RESIDENT_OK"
+static void set_ready(void){s32 fd=-1;u64 n=0;const char marker[8]="JHP_OK\n";if(!sysLv2FsOpen(STATE,SYS_O_CREAT|SYS_O_WRONLY|SYS_O_TRUNC,&fd,0600,NULL,0)){sysFsWrite(fd,marker,sizeof(marker),&n);sysLv2FsFsync(fd);sysFsClose(fd);}}
 static sys_ppu_thread_t supervisor;
 static int bare(uint64_t lr){
     uint64_t tp;
@@ -31,7 +36,9 @@ static void report_stop(int rc){
 static void engine_log(int level,const char* text){if(level<=1)jhp_diag("ENGINE level=%d %.500s",level,text);}
 static void supervise(uint64_t unused){
     (void)unused;
+    sysLv2FsUnlink(STATE);
     if(jhp_diag_start()!=0)goto finish;
+    int profile=jhp_profile_load();jhp_diag("RESIDENT_PROFILE rc=%d block=%u api=%d",profile,jhp_disk_block(),jhp_disk_lv2());
     jhp_diag("JHP FTP TURBO 2.0 RESIDENT START scope=/dev_hdd0 port=21");
     opftp_server_t* server=NULL;
     static opftp_callbacks_t cb={0};cb.log=engine_log;cb.log_level=1;
@@ -44,11 +51,12 @@ static void supervise(uint64_t unused){
         opftp_server_set_stop_timeout(server,10);
         int rc=opftp_server_start(server);
         jhp_diag("RESIDENT_SERVER_START attempt=%u rc=%d",attempt,rc);
-        if(!rc)break;
+        if(!rc){set_ready();break;}
         opftp_server_destroy(server);server=NULL;
         for(unsigned i=0;i<20&&!atomic_load(&stopping);i++)sys_timer_usleep(100000);
     }
     while(server&&!atomic_load(&stopping))sys_timer_usleep(100000);
+    sysLv2FsUnlink(STATE);
     if(server){
         int rc;
         do{rc=opftp_server_stop(server);jhp_diag("RESIDENT_SERVER_STOP rc=%d",rc);

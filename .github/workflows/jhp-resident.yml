@@ -5,7 +5,7 @@ on:
     paths: ['jhp_resident/**','.github/workflows/jhp-resident.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   resident:
     runs-on: ubuntu-latest
@@ -21,6 +21,9 @@ jobs:
           python3 jhp_ftp/path_patch.py
           python3 jhp_ftp/psl1ght_fs.py
           python3 jhp_resident/resident_patch.py
+          python3 jhp_resident/prepare.py
+          cc -Wall -Wextra -O2 -Ijhp_resident jhp_resident/test_boot.c -o /tmp/jhp_boot_test
+          /tmp/jhp_boot_test
       - name: Install pinned native PRX toolchain
         run: |
           set -euxo pipefail
@@ -52,8 +55,8 @@ jobs:
           set -euxo pipefail
           mkdir -p resident-build
           CC=powerpc64-ps3-elf-gcc
-          common="-std=gnu11 -O2 -mcpu=cell -mhard-float -fno-jump-tables -fno-stack-protector -DOPFTP_PS3=1 -I$PS3DK/ppu/include -Iengine/include -Iengine/src -Ijhp_ftp"
-          for src in jhp_resident/resident.c jhp_ftp/diag.c jhp_ftp/disk.c engine/src/{thread,pollset,resolve,listing,utf8,fs_mem,fs_rooted,fs_ps3,client,dispatch,transfer,datachan,commands,server,tls}.c; do
+          common="-std=gnu11 -O2 -mcpu=cell -mhard-float -fno-jump-tables -fno-stack-protector -DOPFTP_PS3=1 -I$PS3DK/ppu/include -Iengine/include -Iengine/src -Ijhp_resident"
+          for src in jhp_resident/resident.c jhp_resident/diag.c jhp_resident/disk.c engine/src/{thread,pollset,resolve,listing,utf8,fs_mem,fs_rooted,fs_ps3,client,dispatch,transfer,datachan,commands,server,tls}.c; do
             "$CC" $common -c "$src" -o "resident-build/$(basename "$src" .c).o"
           done
           "$CC" -specs="$PS3DK/ppu/lib/lv2-prx.specs" -nostartfiles -Wl,-q -Wl,-T,"$PS3DK/ppu/lib/lv2-prx.ld" resident-build/*.o "$PS3DK/ppu/lib/lv2-prx-crt.o" -L"$PS3DK/ppu/lib" -llv2prx -lsysfs -lnet -llv2 -lrt -lm -o resident-build/jhp.elf
@@ -62,7 +65,7 @@ jobs:
           make_sprx resident-build/jhp_ftp_turbo.prx resident-build/jhp_ftp_turbo.sprx
           test -s resident-build/jhp_ftp_turbo.sprx
           sha256sum resident-build/jhp_ftp_turbo.sprx
-      - name: Retain module for hardware qualification, not automatic boot
+      - name: Retain qualified module for package job
         uses: actions/upload-artifact@v4
         with:
           name: JHP-resident-unverified-on-hardware
@@ -70,3 +73,63 @@ jobs:
             resident-build/jhp_ftp_turbo.prx
             resident-build/jhp_ftp_turbo.sprx
           if-no-files-found: error
+
+  package:
+    needs: resident
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: JHP-resident-unverified-on-hardware
+          path: resident-output
+      - name: Install native standalone installer SDK and source
+        run: |
+          set -euxo pipefail
+          git clone -q https://github.com/jjolano/openps3ftp.git engine
+          git -C engine checkout -q 2fed0b572c423967cf0b1363d295880904fe23d4
+          mkdir -p jhp_ftp/sample
+          for f in source/rsxutil.cpp include/rsxutil.h; do
+            curl --retry 3 -fsSL "https://raw.githubusercontent.com/ps3dev/PSL1GHT/48476fcde9e1baee0ac67382e7e172b5976f8934/samples/sys/msgdialog/$f" -o "jhp_ftp/sample/$(basename "$f")"
+          done
+          python3 jhp_resident/prepare.py
+          curl --retry 3 -fsSL https://github.com/ps3dev/ps3dev/releases/download/nightly-2026-11-16/ps3dev-linux-X64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "PS3DEV=$RUNNER_TEMP/ps3dev" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$RUNNER_TEMP/ps3dev" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/ps3dev/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/ps3dev/ppu/bin" >> "$GITHUB_PATH"
+      - name: Build native installer with calibration and reversible boot config
+        run: |
+          set -euxo pipefail
+          CC=powerpc64-ps3-elf-gcc
+          CXX=powerpc64-ps3-elf-g++
+          common="-O2 -mcpu=cell -mhard-float -I$PSL1GHT/ppu/include -Iengine/include -Iengine/src -Ijhp_ftp/sample -Ijhp_resident"
+          "$CC" $common -std=gnu11 -c jhp_resident/disk.c -o disk.o
+          "$CC" $common -c jhp_resident/diag.c -o diag.o
+          "$CC" $common -DOPFTP_PS3=1 -c engine/src/thread.c -o thread.o
+          "$CXX" $common -c jhp_resident/manager.cpp -o manager.o
+          "$CXX" $common -c jhp_ftp/sample/rsxutil.cpp -o rsxutil.o
+          "$CXX" -mcpu=cell manager.o diag.o disk.o thread.o rsxutil.o -L"$PSL1GHT/ppu/lib" -lsysfs -lrsx -lgcm_sys -lsysutil -lio -llv2 -lrt -lm -lz -o manager.elf
+          sprxlinker manager.elf
+      - name: Package manager and genuine resident module under separate title
+        run: |
+          set -euxo pipefail
+          mkdir -p stage/USRDIR output
+          make_self_npdrm manager.elf stage/USRDIR/EBOOT.BIN UP0001-JHPFT0002_00-0000000000000000
+          cp resident-output/jhp_ftp_turbo.sprx stage/USRDIR/jhp_ftp_turbo.sprx
+          sed -e 's/NPXS91337/JHPFT0002/g' -e 's/>OpenPS3FTP</>JHP FTP TURBO BG</' -e 's/>04.04</>02.00</' engine/pkg/PARAM.SFO.xml > jhp.sfo.xml
+          sfo --fromxml jhp.sfo.xml stage/PARAM.SFO
+          python3 jhp_ftp/icon.py
+          pkg --contentid UP0001-JHPFT0002_00-0000000000000000 stage/ output/JHP_FTP_TURBO_2.0_BACKGROUND.pkg
+          python3 jhp_resident/verify_pkg.py output/JHP_FTP_TURBO_2.0_BACKGROUND.pkg stage/USRDIR/EBOOT.BIN
+          sha256sum output/*.pkg | tee output/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JHP_FTP_TURBO_2.0_BACKGROUND
+          path: output/
+          if-no-files-found: error
+      - name: Publish hardware-test PKG only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "jhp-ftp-turbo-2.0-bg-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 2.0 BACKGROUND - hardware qualification' --notes 'Real resident SPRX plus reversible native manager; manual session test before enabling boot. Same corrected path/transfer engine, separate title. Static and host checks only; Cobra hardware load and throughput not yet verified.'

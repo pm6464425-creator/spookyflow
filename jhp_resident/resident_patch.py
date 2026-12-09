@@ -27,3 +27,6 @@ new='''    struct pollfd* nf = realloc(p->fds, ncap * sizeof(*nf));
     p->users = nu;'''
 assert old in s
 p.write_text(s.replace(old,new))
+
+# Identify the resident service independently from other FTP servers.
+p=Path("engine/src/server.c");s=p.read_text();assert "OpenPS3FTP ready." in s;p.write_text(s.replace("OpenPS3FTP ready.","JHP FTP TURBO 2.0 ready."))
