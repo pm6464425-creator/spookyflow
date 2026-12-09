@@ -30,7 +30,7 @@ void jhp_boot_trace(const char *s,int rc){
     lock(&trace_lock);
     s32 fd=-1;u64 written=0;
     if(!sysLv2FsOpen(BOOT,SYS_O_WRONLY|SYS_O_CREAT|SYS_O_APPEND,&fd,0600,NULL,0)){
-        sysLv2FsWrite(fd,line,n,&written);sysLv2FsFsync(fd);sysFsClose(fd);
+        sysLv2FsWrite(fd,line,n,&written);sysLv2FsFsync(fd);sysLv2FsClose(fd);
     }
     unlock(&trace_lock);
 }
