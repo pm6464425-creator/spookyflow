@@ -50,9 +50,16 @@ jobs:
       - name: Compile real resident PRX and validate relocations
         run: |
           set -euxo pipefail
-          cmake -S jhp_resident -B resident-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DCMAKE_TOOLCHAIN_FILE="$PS3DK/cmake/ps3-ppu-toolchain.cmake"
-          cmake --build resident-build -j2
+          mkdir -p resident-build
+          CC=powerpc64-ps3-elf-gcc
+          common="-std=gnu11 -O2 -mcpu=cell -mhard-float -fno-jump-tables -fno-stack-protector -DOPFTP_PS3=1 -I$PS3DK/ppu/include -Iengine/include -Iengine/src -Ijhp_ftp"
+          for src in jhp_resident/resident.c jhp_ftp/diag.c jhp_ftp/disk.c engine/src/{thread,pollset,resolve,listing,utf8,fs_mem,fs_rooted,fs_ps3,client,dispatch,transfer,datachan,commands,server,tls}.c; do
+            "$CC" $common -c "$src" -o "resident-build/$(basename "$src" .c).o"
+          done
+          "$CC" -specs="$PS3DK/ppu/lib/lv2-prx.specs" -nostartfiles -Wl,-q -Wl,-T,"$PS3DK/ppu/lib/lv2-prx.ld" resident-build/*.o "$PS3DK/ppu/lib/lv2-prx-crt.o" -L"$PS3DK/ppu/lib" -llv2prx -lsysfs -lnet -llv2 -lrt -lm -o resident-build/jhp.elf
+          prx-gen build resident-build/jhp.elf -o resident-build/jhp_ftp_turbo.prx
           prx-gen check resident-build/jhp_ftp_turbo.prx
+          make_sprx resident-build/jhp_ftp_turbo.prx resident-build/jhp_ftp_turbo.sprx
           test -s resident-build/jhp_ftp_turbo.sprx
           sha256sum resident-build/jhp_ftp_turbo.sprx
       - name: Retain module for hardware qualification, not automatic boot
