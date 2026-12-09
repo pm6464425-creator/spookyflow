@@ -1,0 +1,63 @@
+name: JHP FTP TURBO - resident qualification
+on:
+  push:
+    branches: [feature/jhp-ftp-turbo-v1]
+    paths: ['jhp_resident/**','.github/workflows/jhp-resident.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resident:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and patch same engine
+        run: |
+          set -euxo pipefail
+          git clone -q https://github.com/jjolano/openps3ftp.git engine
+          git -C engine checkout -q 2fed0b572c423967cf0b1363d295880904fe23d4
+          python3 jhp_ftp/transfer_patch.py
+          python3 jhp_ftp/path_patch.py
+          python3 jhp_ftp/psl1ght_fs.py
+          python3 jhp_resident/resident_patch.py
+      - name: Install pinned native PRX toolchain
+        run: |
+          set -euxo pipefail
+          rel=https://github.com/FirebirdTA01/PS3DK/releases/download/v0.35.0
+          mkdir -p "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/win"
+          curl --retry 3 -fsSL "$rel/ps3dev-ppu.tar.xz" | tar xJ -C "$RUNNER_TEMP/sdk"
+          curl --retry 3 -fsSL "$rel/ps3-sdk-v0.35.0-windows-x86_64.zip" -o "$RUNNER_TEMP/sdk.zip"
+          unzip -q "$RUNNER_TEMP/sdk.zip" -d "$RUNNER_TEMP/win"
+          specs=$(find "$RUNNER_TEMP/win" -name lv2-prx.specs | head -n1)
+          test -n "$specs"
+          sdk=$(dirname "$(dirname "$(dirname "$specs")")")
+          dev=$(dirname "$(dirname "$(dirname "$(find "$RUNNER_TEMP/sdk" -type f -name powerpc64-ps3-elf-gcc | head -n1)")")")
+          test -x "$dev/ppu/bin/powerpc64-ps3-elf-gcc"
+          test -d "$sdk/ppu/include"
+          mkdir -p "$dev/bin" "$dev/ps3dk/ppu"
+          cp -a "$sdk/ppu/include" "$sdk/ppu/lib" "$dev/ps3dk/ppu/"
+          cp -a "$sdk/cmake" "$dev/ps3dk/"
+          curl --retry 3 -fsSL "$rel/ps3-sdk-tools-v0.35.0-linux-x86_64.tar.xz" | tar xJ -C "$RUNNER_TEMP/sdk"
+          cp -a "$RUNNER_TEMP/sdk/ps3-sdk-tools-v0.35.0-linux-x86_64/bin/." "$dev/bin/"
+          echo "PS3DEV=$dev" >> "$GITHUB_ENV"
+          echo "PS3DK=$dev/ps3dk" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$dev/ps3dk" >> "$GITHUB_ENV"
+          echo "$dev/bin" >> "$GITHUB_PATH"
+          echo "$dev/ppu/bin" >> "$GITHUB_PATH"
+      - name: Compile real resident PRX and validate relocations
+        run: |
+          set -euxo pipefail
+          cmake -S jhp_resident -B resident-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$PS3DK/cmake/ps3-ppu-toolchain.cmake"
+          cmake --build resident-build -j2
+          prx-gen check resident-build/jhp_ftp_turbo.prx
+          test -s resident-build/jhp_ftp_turbo.sprx
+          sha256sum resident-build/jhp_ftp_turbo.sprx
+      - name: Retain module for hardware qualification, not automatic boot
+        uses: actions/upload-artifact@v4
+        with:
+          name: JHP-resident-unverified-on-hardware
+          path: |
+            resident-build/jhp_ftp_turbo.prx
+            resident-build/jhp_ftp_turbo.sprx
+          if-no-files-found: error
