@@ -66,7 +66,9 @@ jobs:
           "$CC" $common -c jhp_ftp/network.c -o network.o
           "$CXX" $common -c jhp_ftp/main.cpp -o main.o
           "$CXX" $common -c jhp_ftp/sample/rsxutil.cpp -o rsxutil.o
-          "$CXX" -mcpu=cell main.o network.o rsxutil.o -L"$PORTLIBS/lib" -L"$PSL1GHT/ppu/lib" -lopenps3ftp -lmbedtls -lmbedx509 -lmbedcrypto -lsysfs -lfs -lfs_stub -lnet -lnetctl -lsysmodule -lrsx -lgcm_sys -lsysutil -lio -llv2 -lrt -lm -lz -o jhp.elf
+          fs_lib=""
+          if [ -f "$PSL1GHT/ppu/lib/libfs.a" ]; then fs_lib="-lfs"; fi
+          "$CXX" -mcpu=cell main.o network.o rsxutil.o -L"$PORTLIBS/lib" -L"$PSL1GHT/ppu/lib" -lopenps3ftp -lmbedtls -lmbedx509 -lmbedcrypto -lsysfs $fs_lib -lfs_stub -lnet -lnetctl -lsysmodule -lrsx -lgcm_sys -lsysutil -lio -llv2 -lrt -lm -lz -o jhp.elf
           powerpc64-ps3-elf-readelf -h jhp.elf
           sprxlinker jhp.elf
       - name: Review 5 - package standalone EBOOT with unique title ID

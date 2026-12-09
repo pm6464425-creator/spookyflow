@@ -11,6 +11,8 @@
 #include <sys/systime.h>
 #include <openps3ftp/openps3ftp.h>
 #include "rsxutil.h"
+extern u32 color_pitch;
+extern u32 *color_buffer[2];
 extern "C" int jhp_net_start(void);
 extern "C" int jhp_get_ip(char*, size_t);
 extern "C" void jhp_net_stop(void);
