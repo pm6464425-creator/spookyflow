@@ -1,0 +1,111 @@
+name: JHP FTP TURBO - direct SPRX
+on:
+  push:
+    branches: [feature/jhp-ftp-turbo-v1]
+    paths: ['jhp_direct/**','.github/workflows/jhp-direct.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  resident:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and patch same engine
+        run: |
+          set -euxo pipefail
+          git clone -q https://github.com/jjolano/openps3ftp.git engine
+          git -C engine checkout -q 2fed0b572c423967cf0b1363d295880904fe23d4
+          git -C engine submodule update --init --recursive
+          python3 jhp_ftp/transfer_patch.py
+          python3 jhp_ftp/path_patch.py
+      - name: Review 1 and 2 - FTP protocol, integrity and rooted paths
+        run: |
+          set -euxo pipefail
+          cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -S engine -B host -DCMAKE_BUILD_TYPE=Debug
+          cmake --build host -j2
+          ctest --test-dir host --output-on-failure
+          driver=$(find host -type f -name ftp_server_main -perm -111 | head -n1)
+          test -n "$driver"
+          python3 jhp_ftp/test_pipeline.py "$driver"
+          python3 jhp_ftp/test_paths.py "$driver"
+      - name: Review 3 - isolate direct plugin and validate exact boot path
+        run: |
+          set -euxo pipefail
+          python3 jhp_ftp/psl1ght_fs.py
+          python3 jhp_resident/resident_patch.py
+          python3 jhp_resident/prepare.py
+          python3 jhp_direct/prepare_direct.py
+      - name: Install pinned native PRX toolchain
+        run: |
+          set -euxo pipefail
+          rel=https://github.com/FirebirdTA01/PS3DK/releases/download/v0.35.0
+          mkdir -p "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/win"
+          curl --retry 3 -fsSL "$rel/ps3dev-ppu.tar.xz" | tar xJ -C "$RUNNER_TEMP/sdk"
+          curl --retry 3 -fsSL "$rel/ps3-sdk-v0.35.0-windows-x86_64.zip" -o "$RUNNER_TEMP/sdk.zip"
+          unzip -q "$RUNNER_TEMP/sdk.zip" -d "$RUNNER_TEMP/win"
+          sdk="$RUNNER_TEMP/win/ps3-sdk-v0.35.0-windows-x86_64"
+          test -f "$sdk/cmake/ps3-ppu-toolchain.cmake"
+          test -f "$sdk/ppu/lib/lv2-prx.specs"
+          dev=$(dirname "$(dirname "$(dirname "$(find "$RUNNER_TEMP/sdk" -type f -name powerpc64-ps3-elf-gcc | head -n1)")")")
+          test -x "$dev/ppu/bin/powerpc64-ps3-elf-gcc"
+          test -d "$sdk/ppu/include"
+          mkdir -p "$dev/bin" "$dev/ps3dk/ppu"
+          cp -a "$sdk/ppu/include" "$sdk/ppu/lib" "$dev/ps3dk/ppu/"
+          cp -a "$sdk/ppu/powerpc64-ps3-elf/lib/." "$dev/ppu/powerpc64-ps3-elf/lib/"
+          test -f "$dev/ppu/powerpc64-ps3-elf/lib/lv2.ld"
+          cp -a "$sdk/cmake" "$dev/ps3dk/"
+          curl --retry 3 -fsSL "$rel/ps3-sdk-tools-v0.35.0-linux-x86_64.tar.xz" | tar xJ -C "$RUNNER_TEMP/sdk"
+          cp -a "$RUNNER_TEMP/sdk/ps3-sdk-tools-v0.35.0-linux-x86_64/bin/." "$dev/bin/"
+          echo "PS3DEV=$dev" >> "$GITHUB_ENV"
+          echo "PS3DK=$dev/ps3dk" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$dev/ps3dk" >> "$GITHUB_ENV"
+          echo "$dev/bin" >> "$GITHUB_PATH"
+          echo "$dev/ppu/bin" >> "$GITHUB_PATH"
+      - name: Review 4 and 5 - compile native PRX and validate relocations
+        run: |
+          set -euxo pipefail
+          mkdir -p resident-build
+          CC=powerpc64-ps3-elf-gcc
+          common="-std=gnu11 -O2 -mcpu=cell -mhard-float -fno-jump-tables -fno-stack-protector -DOPFTP_PS3=1 -I$PS3DK/ppu/include -Iengine/include -Iengine/src -Ijhp_resident"
+          for src in jhp_resident/resident.c jhp_resident/diag.c jhp_resident/disk.c engine/src/{thread,pollset,resolve,listing,utf8,fs_mem,fs_rooted,fs_ps3,client,dispatch,transfer,datachan,commands,server,tls}.c; do
+            "$CC" $common -c "$src" -o "resident-build/$(basename "$src" .c).o"
+          done
+          "$CC" -specs="$PS3DK/ppu/lib/lv2-prx.specs" -nostartfiles -Wl,-q -Wl,-T,"$PS3DK/ppu/lib/lv2-prx.ld" resident-build/*.o "$PS3DK/ppu/lib/lv2-prx-crt.o" -L"$PS3DK/ppu/lib" -llv2prx -lsysfs -lnet -llv2 -lrt -lm -o resident-build/jhp.elf
+          prx-gen build resident-build/jhp.elf -o resident-build/jhp_ftp_turbo.prx
+          prx-gen check resident-build/jhp_ftp_turbo.prx
+          make_sprx resident-build/jhp_ftp_turbo.prx resident-build/jhp_ftp_turbo.sprx
+          test -s resident-build/jhp_ftp_turbo.sprx
+          sha256sum resident-build/jhp_ftp_turbo.sprx
+      - name: Review 6 - verify direct release files
+        run: |
+          set -euxo pipefail
+          mkdir -p output
+          cp resident-build/jhp_ftp_turbo.sprx output/JHP_FTP_TURBO.sprx
+          cp jhp_direct/boot_plugins.txt output/boot_plugins.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          p=Path('output/JHP_FTP_TURBO.sprx')
+          b=p.read_bytes()
+          assert b[:4]==b'SCE\x00' and len(b)>4096
+          assert b==Path('resident-build/jhp_ftp_turbo.sprx').read_bytes()
+          assert Path('output/boot_plugins.txt').read_bytes()==b'/dev_hdd0/JHP_FTP_TURBO/JHP_FTP_TURBO.sprx\n'
+          raw=Path('resident-build/jhp_ftp_turbo.prx').read_bytes()
+          assert raw[:4]==b'\x7fELF' and struct.unpack_from('>H',raw,16)[0]==0xffa4
+          assert b'/dev_hdd0/JHP_FTP_TURBO/DIAGNOSTICO.txt' in raw
+          assert b'/dev_hdd0/game/JHPFT0002/' not in raw
+          print('PASS direct signed module, raw PRX identity, matching boot path, diagnostic path, no PKG dependency',len(b))
+          PY
+          (cd output && sha256sum JHP_FTP_TURBO.sprx boot_plugins.txt > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JHP_FTP_TURBO_2.1_DIRECT
+          path: output/
+          if-no-files-found: error
+      - name: Publish direct hardware-test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "jhp-ftp-turbo-2.1-direct-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 2.1 DIRECT - Cobra hardware qualification' --notes 'No PKG dependency. Copy SPRX into /dev_hdd0/JHP_FTP_TURBO/ and append the supplied line to existing boot_plugins.txt (do not overwrite existing entries). Fixed 256 KiB aligned default, same corrected upload engine. No automatic disk calibration. Static/host checks only; real console load and throughput not verified. Disable other FTP port 21 services without removing unrelated plugins.'
