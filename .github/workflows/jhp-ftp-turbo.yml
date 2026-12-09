@@ -24,6 +24,7 @@ jobs:
           # Upstream native sample uses initialized RSX buffers and system dialogs.
           grep -q 'MSG_WAITALL' engine/src/transfer.c
           grep -q 'cellFsSetIoBufferFromDefaultContainer' engine/src/fs_ps3.c
+          python3 jhp_ftp/transfer_patch.py
       - name: Review 1 - host build and upstream FTP protocol tests
         run: |
           cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -S engine -B host -DCMAKE_BUILD_TYPE=Debug
@@ -77,21 +78,21 @@ jobs:
           set -euxo pipefail
           mkdir -p stage/USRDIR output
           make_self_npdrm jhp.elf stage/USRDIR/EBOOT.BIN UP0001-JHPFT0001_00-0000000000000000
-          sed -e 's/NPXS91337/JHPFT0001/g' -e 's/>OpenPS3FTP</>JHP FTP TURBO</' -e 's/>04.04</>01.00</' engine/pkg/PARAM.SFO.xml > jhp.sfo.xml
+          sed -e 's/NPXS91337/JHPFT0001/g' -e 's/>OpenPS3FTP</>JHP FTP TURBO</' -e 's/>04.04</>01.01</' engine/pkg/PARAM.SFO.xml > jhp.sfo.xml
           sfo --fromxml jhp.sfo.xml stage/PARAM.SFO
           python3 jhp_ftp/icon.py
-          pkg --contentid UP0001-JHPFT0001_00-0000000000000000 stage/ output/JHP_FTP_TURBO_1.0.pkg
+          pkg --contentid UP0001-JHPFT0001_00-0000000000000000 stage/ output/JHP_FTP_TURBO_1.1.pkg
       - name: Review 6 - independently decrypt and validate actual PKG
         run: |
-          python3 jhp_ftp/verify.py output/JHP_FTP_TURBO_1.0.pkg stage/USRDIR/EBOOT.BIN
+          python3 jhp_ftp/verify.py output/JHP_FTP_TURBO_1.1.pkg stage/USRDIR/EBOOT.BIN
           sha256sum output/*.pkg | tee output/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: JHP_FTP_TURBO_1.0
+          name: JHP_FTP_TURBO_1.1
           path: output/
           if-no-files-found: error
       - name: Publish build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "jhp-ftp-turbo-1.0-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 1.0 - standalone CFW test build' --notes 'Native PS3 standalone application, OpenPS3FTP v5.4 engine. Host tests and package verification only; console runtime and throughput not yet verified.'
+          gh release create "jhp-ftp-turbo-1.1-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 1.1 - standalone CFW test build' --notes 'Targeted upload fix and persistent diagnostic log. Host tests and package verification only; PS3 runtime and 30 MB/s target not yet verified.'

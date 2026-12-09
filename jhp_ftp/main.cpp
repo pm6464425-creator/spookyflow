@@ -11,6 +11,8 @@
 #include <sys/systime.h>
 #include <openps3ftp/openps3ftp.h>
 #include "rsxutil.h"
+#define JHP_NATIVE_APP 1
+#include "diag.h"
 extern u32 color_pitch;
 extern u32 *color_buffer[2];
 extern "C" int jhp_net_start(void);
@@ -29,7 +31,7 @@ static uint64_t usec() {
     return s*1000000ULL+n/1000ULL;
 }
 static void log_cb(int level,const char* msg) {
-    if(level<=1) printf("JHP FTP: %s\n",msg);
+    if(level<=1) { printf("JHP FTP: %s\n",msg); jhp_diag("ENGINE level=%d %s",level,msg); }
 }
 static void frame() { sysUtilCheckCallback(); flip(); }
 static void alert(const char* text) {
@@ -54,6 +56,9 @@ static unsigned long long delta(const opftp_snapshot_t* a,const opftp_snapshot_t
     return n;
 }
 int main() {
+    remove(JHP_DIAG_PATH ".prev");
+    rename(JHP_DIAG_PATH,JHP_DIAG_PATH ".prev");
+    jhp_diag("JHP FTP TURBO 1.1 START target_MBps=30 scope=/dev_hdd0");
     void* host=memalign(1024*1024,HOST_SIZE);
     if(!host) return 1;
     init_screen(host,HOST_SIZE);
@@ -72,6 +77,7 @@ int main() {
         }
         if(quit) goto net_finish;
         if(!ip[0]) { alert("JHP FTP TURBO\nNo se detecto una direccion IP. Revisa la conexion y abre de nuevo."); goto net_finish; }
+        jhp_diag("NETWORK_READY ip=%s port=21",ip);
         static opftp_callbacks_t cb={};
         cb.log=log_cb; cb.log_level=1;
         opftp_server_t* server=opftp_server_create(&cb);
@@ -82,15 +88,16 @@ int main() {
         opftp_server_set_v4only(server,true);
         opftp_server_set_stop_timeout(server,10);
         int rc=opftp_server_start(server);
+        jhp_diag("SERVER_START rc=%d",rc);
         if(rc!=0) {
             snprintf(message,sizeof(message),"JHP FTP TURBO\nNo se pudo iniciar el puerto 21 (error %d).\nDesactiva otros servidores FTP y vuelve a abrir.",rc);
             opftp_server_destroy(server); alert(message); goto net_finish;
         }
-        snprintf(message,sizeof(message),"JHP FTP TURBO 1.0\nSERVIDOR FTP ACTIVO\nIP: %s   Puerto: 21\nFileZilla: FTP normal, acceso anonimo\nRaiz: disco interno /dev_hdd0\nISO: carpeta /PS3ISO\nMantener abierta esta aplicacion. Pulsa PS para salir.",ip);
+        snprintf(message,sizeof(message),"JHP FTP TURBO 1.1\nSERVIDOR FTP ACTIVO\nIP: %s   Puerto: 21\nFileZilla: FTP normal, acceso anonimo\nRaiz: disco interno /dev_hdd0\nISO: carpeta /PS3ISO\nMantener abierta esta aplicacion. Pulsa PS para salir.",ip);
         dialog_closed=0;
         rc=msgDialogOpen2((msgType)(MSG_DIALOG_NORMAL|MSG_DIALOG_SINGLE_PROGRESSBAR|MSG_DIALOG_DISABLE_CANCEL_ON),message,dlg_cb,NULL,NULL);
         if(rc==0) {
-            uint64_t last=usec();
+            uint64_t last=usec(), last_diag=last;
             opftp_server_snapshot(server,&previous);
             msgDialogProgressBarSetMsg(0,"Esperando conexion...");
             while(!quit&&!dialog_closed) {
@@ -113,6 +120,14 @@ int main() {
                     }
                     msgDialogProgressBarReset(0);
                     if(known) msgDialogProgressBarInc(0,pct);
+                    if(now-last_diag>=5000000ULL) {
+                        jhp_diag("HEARTBEAT clients=%d upload_MBps=%.2f download_MBps=%.2f",(int)current.num_clients,(double)up/dt,(double)down/dt);
+                        for(int i=0;i<current.num_clients && i<OPFTP_SNAPSHOT_MAX_CLIENTS;i++) {
+                            const opftp_snapshot_client_t* x=&current.clients[i];
+                            if(x->xfer_active) jhp_diag("ACTIVE op=%s bytes=%llu total=%llu",x->xfer_op,(unsigned long long)x->xfer_bytes,(unsigned long long)x->xfer_total);
+                        }
+                        last_diag=now;
+                    }
                     previous=current;
                 }
                 last=now;
@@ -120,7 +135,9 @@ int main() {
             msgDialogAbort();
         }
         /* Do not free a server while a worker is still active. */
+        jhp_diag("SERVER_STOP_ENTER");
         rc=opftp_server_stop(server);
+        jhp_diag("SERVER_STOP rc=%d",rc);
         if(rc==0) opftp_server_destroy(server);
         else { printf("JHP FTP: shutdown returned %d\n",rc); return 1; }
         if(!quit && rc!=0) alert("JHP FTP TURBO\nError de cierre.");
