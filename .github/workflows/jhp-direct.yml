@@ -77,9 +77,9 @@ jobs:
           done
           "$CC" -specs="$PS3DK/ppu/lib/lv2-prx.specs" -nostartfiles -Wl,-q -Wl,-T,"$PS3DK/ppu/lib/lv2-prx.ld" resident-build/*.o "$PS3DK/ppu/lib/lv2-prx-crt.o" -L"$PS3DK/ppu/lib" -llv2prx -lsysfs -lnet -llv2 -lrt -lm -o resident-build/jhp.elf
           powerpc64-ps3-elf-nm resident-build/jhp.elf > resident-build/symbols.txt
-          grep -E " [Tt] jhp_runtime_init$" resident-build/symbols.txt
-          grep -E " [Tt] __getreent$" resident-build/symbols.txt
-          grep -E " [Tt] jhp_boot_trace$" resident-build/symbols.txt
+          grep -E " [TtDd] jhp_runtime_init$" resident-build/symbols.txt
+          grep -E " [TtDd] __getreent$" resident-build/symbols.txt
+          grep -E " [TtDd] jhp_boot_trace$" resident-build/symbols.txt
           prx-gen build resident-build/jhp.elf -o resident-build/jhp_ftp_turbo.prx
           prx-gen check resident-build/jhp_ftp_turbo.prx
           make_sprx resident-build/jhp_ftp_turbo.prx resident-build/jhp_ftp_turbo.sprx
