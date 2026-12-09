@@ -56,7 +56,9 @@ jobs:
         run: |
           cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -S engine -B ps3-build -DOPFTP_PS3=1 -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/ps3dk.cmake
           cmake --build ps3-build -j2
-          cmake --install ps3-build
+          mkdir -p "$PORTLIBS/lib" "$PORTLIBS/include/openps3ftp"
+          cp ps3-build/libopenps3ftp.a ps3-build/third_party/mbedtls/library/libmbed*.a "$PORTLIBS/lib/"
+          cp engine/include/openps3ftp/openps3ftp.h "$PORTLIBS/include/openps3ftp/"
       - name: Review 4 - build and link native application
         run: |
           set -euxo pipefail
