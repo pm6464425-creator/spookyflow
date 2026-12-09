@@ -37,6 +37,8 @@ jobs:
           test -d "$sdk/ppu/include"
           mkdir -p "$dev/bin" "$dev/ps3dk/ppu"
           cp -a "$sdk/ppu/include" "$sdk/ppu/lib" "$dev/ps3dk/ppu/"
+          cp -a "$sdk/ppu/powerpc64-ps3-elf/lib/." "$dev/ppu/powerpc64-ps3-elf/lib/"
+          test -f "$dev/ppu/powerpc64-ps3-elf/lib/lv2.ld"
           cp -a "$sdk/cmake" "$dev/ps3dk/"
           curl --retry 3 -fsSL "$rel/ps3-sdk-tools-v0.35.0-linux-x86_64.tar.xz" | tar xJ -C "$RUNNER_TEMP/sdk"
           cp -a "$RUNNER_TEMP/sdk/ps3-sdk-tools-v0.35.0-linux-x86_64/bin/." "$dev/bin/"
@@ -48,7 +50,7 @@ jobs:
       - name: Compile real resident PRX and validate relocations
         run: |
           set -euxo pipefail
-          cmake -S jhp_resident -B resident-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$PS3DK/cmake/ps3-ppu-toolchain.cmake"
+          cmake -S jhp_resident -B resident-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DCMAKE_TOOLCHAIN_FILE="$PS3DK/cmake/ps3-ppu-toolchain.cmake"
           cmake --build resident-build -j2
           prx-gen check resident-build/jhp_ftp_turbo.prx
           test -s resident-build/jhp_ftp_turbo.sprx
