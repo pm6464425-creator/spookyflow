@@ -79,16 +79,7 @@ jobs:
           make_self_npdrm jhp.elf stage/USRDIR/EBOOT.BIN UP0001-JHPFT0001_00-0000000000000000
           sed -e 's/NPXS91337/JHPFT0001/g' -e 's/>OpenPS3FTP</>JHP FTP TURBO</' -e 's/>04.04</>01.00</' engine/pkg/PARAM.SFO.xml > jhp.sfo.xml
           sfo --fromxml jhp.sfo.xml stage/PARAM.SFO
-          python3 - <<'PY'
-          from PIL import Image,ImageDraw,ImageFont
-          i=Image.new('RGB',(320,176),(10,17,27)); d=ImageDraw.Draw(i)
-          f='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
-          d.rounded_rectangle((10,10,309,165),12,outline=(41,205,155),width=3)
-          d.text((25,26),'JHP',font=ImageFont.truetype(f,44),fill=(245,249,253))
-          d.text((25,81),'FTP TURBO',font=ImageFont.truetype(f,34),fill=(41,205,155))
-          d.text((26,132),'PS3 / LAN',font=ImageFont.truetype(f,18),fill=(170,185,200))
-          i.save('stage/ICON0.PNG')
-          PY
+          python3 jhp_ftp/icon.py
           pkg --contentid UP0001-JHPFT0001_00-0000000000000000 stage/ output/JHP_FTP_TURBO_1.0.pkg
       - name: Review 6 - independently decrypt and validate actual PKG
         run: |
