@@ -1,14 +1,16 @@
 /* Bounded producer/consumer upload. Only writer touches file fd; only
  * producer touches network/TLS. Slots remain occupied until fully written. */
 #define JHP_SLOTS 4
-#define JHP_BLOCK (256u*1024u)
+#define JHP_DEFAULT_BLOCK (256u*1024u)
+#define JHP_MAX_BLOCK (1024u*1024u)
 struct jhp_upload {
     const opftp_fs_t* fs;
     struct opftp_transfer_job* job;
     int fd;
     void *mutex,*cond;
     unsigned char *buf;
-    size_t len[JHP_SLOTS];
+    size_t len[JHP_SLOTS],block;
+    bool started;
     unsigned head,tail,count,highwater;
     bool done,abort;
     int error;
@@ -16,9 +18,12 @@ struct jhp_upload {
 };
 static void jhp_writer(void* arg) {
     struct jhp_upload* p=arg;
+#ifdef OPFTP_PS3
+    jhp_disk_writer_priority();
+#endif
     for(;;) {
         opftp_mutex_lock(p->mutex);
-        while(!p->count&&!p->done&&!p->abort)opftp_cond_wait(p->cond,p->mutex);
+        while((!p->started||!p->count)&&!p->done&&!p->abort)opftp_cond_wait(p->cond,p->mutex);
         if(p->abort||job_cancelled(p->job)||(!p->count&&p->done)) {
             if(job_cancelled(p->job)&&!p->error)p->error=-ECANCELED;
             opftp_cond_broadcast(p->cond);opftp_mutex_unlock(p->mutex);return;
@@ -28,7 +33,7 @@ static void jhp_writer(void* arg) {
         int64_t t=opftp_now_ms();
         size_t off=0;int err=0;
         while(off<n) {
-            ssize_t w=p->fs->write(p->fs->ctx,p->fd,p->buf+slot*JHP_BLOCK+off,n-off);
+            ssize_t w=p->fs->write(p->fs->ctx,p->fd,p->buf+slot*p->block+off,n-off);
             if(w<=0||(size_t)w>n-off){err=w<0&&errno?-errno:-EIO;break;}
             off+=(size_t)w;
         }
@@ -52,7 +57,18 @@ static void jhp_pipeline_free(struct jhp_upload* p){
 static int jhp_pipeline(const opftp_fs_t* fs,struct opftp_transfer_job* j,int fd,uint64_t* bytes){
     struct jhp_upload p={0};
     p.fs=fs;p.job=j;p.fd=fd;
-    p.buf=malloc(JHP_SLOTS*JHP_BLOCK);p.mutex=opftp_mutex_create();
+    p.block=JHP_DEFAULT_BLOCK;
+#ifdef OPFTP_PS3
+    p.block=jhp_disk_block();
+#endif
+    if(p.block<65536||p.block>JHP_MAX_BLOCK||p.block%65536)p.block=JHP_DEFAULT_BLOCK;
+#ifdef OPFTP_PS3
+    p.buf=memalign(65536,JHP_SLOTS*p.block);
+#else
+    void* aligned=NULL;
+    if(posix_memalign(&aligned,65536,JHP_SLOTS*p.block)==0)p.buf=aligned;
+#endif
+    p.mutex=opftp_mutex_create();
     if(p.mutex)p.cond=opftp_cond_create(p.mutex);
     if(!p.buf||!p.mutex||!p.cond){jhp_pipeline_free(&p);return -ENOTSUP;}
     void* thread=opftp_thread_create(jhp_writer,&p);
@@ -61,7 +77,8 @@ static int jhp_pipeline(const opftp_fs_t* fs,struct opftp_transfer_job* j,int fd
     int64_t began=opftp_now_ms(),last_rx=began,last_report=began;
     double peak=0;
     int rc=0;size_t fill=0;bool eof=false;
-    jhp_diag("UPLOAD_BEGIN mode=PIPELINE slots=%u block=%u rest=%llu",JHP_SLOTS,JHP_BLOCK,(unsigned long long)j->rest);
+    jhp_diag("UPLOAD_BEGIN mode=PIPELINE slots=%u block=%u aligned=%u rest=%llu",JHP_SLOTS,(unsigned)p.block,65536u,(unsigned long long)j->rest);
+    bool burst_done=false;
     while(!eof&&!rc){
         if(job_cancelled(j)){rc=-ECANCELED;break;}
         opftp_mutex_lock(p.mutex);
@@ -77,7 +94,7 @@ static int jhp_pipeline(const opftp_fs_t* fs,struct opftp_transfer_job* j,int fd
             last_rx=opftp_now_ms();
         }else{
             int64_t t=opftp_now_ms();
-            ssize_t n=recv_some(j,p.buf+slot*JHP_BLOCK+fill,JHP_BLOCK-fill);
+            ssize_t n=recv_some(j,p.buf+slot*p.block+fill,p.block-fill);
             int64_t now=opftp_now_ms(),d=now-t;
             uint64_t dur=d>0?(uint64_t)d:0;
             recv_ms+=dur;recv_calls++;if(dur>max_recv)max_recv=dur;
@@ -85,7 +102,7 @@ static int jhp_pipeline(const opftp_fs_t* fs,struct opftp_transfer_job* j,int fd
             else if(n==0)eof=true;
             else if(n==-EAGAIN){retries++;if(now-last_rx>=30000)rc=-ETIMEDOUT;}
             else rc=(int)n;
-            if(!rc&&fill&&(fill==JHP_BLOCK||n<=0)){
+            if(!rc&&fill&&(fill==p.block||n<=0)){
                 opftp_mutex_lock(p.mutex);
                 if(p.error)rc=p.error;
                 else {
@@ -97,6 +114,18 @@ static int jhp_pipeline(const opftp_fs_t* fs,struct opftp_transfer_job* j,int fd
             }
         }
         int64_t now=opftp_now_ms();
+        /* Fill the first bounded ring before allowing disk I/O. No bytes
+           discarded; short transfers and a receive pause release the writer. */
+        if(!burst_done){
+            opftp_mutex_lock(p.mutex);
+            if(p.count==JHP_SLOTS||eof||rc||now-last_rx>=200){
+                p.started=true;burst_done=true;opftp_cond_broadcast(p.cond);
+            }
+            opftp_mutex_unlock(p.mutex);
+            if(burst_done)jhp_diag("NET_BURST rx=%llu elapsed_ms=%lld MBps=%.2f note=short_prefill_not_sustained",
+                (unsigned long long)rx,(long long)(now-began),
+                (double)rx/(double)(now-began>0?now-began:1)/1000.0);
+        }
         if(now-last_report>=5000){
             opftp_mutex_lock(p.mutex);
             uint64_t w=p.written,dm=p.disk_ms,dc=p.disk_calls,md=p.max_disk;
@@ -115,7 +144,7 @@ static int jhp_pipeline(const opftp_fs_t* fs,struct opftp_transfer_job* j,int fd
     }
     opftp_mutex_lock(p.mutex);
     if(rc)p.abort=true;
-    p.done=true;opftp_cond_broadcast(p.cond);
+    p.started=true;p.done=true;opftp_cond_broadcast(p.cond);
     opftp_mutex_unlock(p.mutex);
     opftp_thread_join(thread);opftp_thread_destroy(thread);
     if(!rc&&p.error)rc=p.error;

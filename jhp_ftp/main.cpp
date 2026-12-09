@@ -57,7 +57,7 @@ static unsigned long long delta(const opftp_snapshot_t* a,const opftp_snapshot_t
 }
 int main() {
     int diag_ready=jhp_diag_start();
-    jhp_diag("JHP FTP TURBO 1.2 START target_MBps=30 scope=/dev_hdd0");
+    jhp_diag("JHP FTP TURBO 1.3 START target_MBps=30 scope=/dev_hdd0");
     void* host=memalign(1024*1024,HOST_SIZE);
     if(!host) { jhp_diag_stop(); return 1; }
     init_screen(host,HOST_SIZE);
@@ -78,6 +78,22 @@ int main() {
         if(quit) goto net_finish;
         if(!ip[0]) { alert("JHP FTP TURBO\nNo se detecto una direccion IP. Revisa la conexion y abre de nuevo."); goto net_finish; }
         jhp_diag("NETWORK_READY ip=%s port=21",ip);
+        if(jhp_disk_start()==0){
+            dialog_closed=0;
+            int dr=msgDialogOpen2((msgType)(MSG_DIALOG_NORMAL|MSG_DIALOG_SINGLE_PROGRESSBAR|MSG_DIALOG_DISABLE_CANCEL_ON),
+                "JHP FTP TURBO 1.3\nCalibracion del disco interno.\nSolo archivos temporales de JHP; no modifica juegos.\nEl FTP inicia al finalizar la prueba.",dlg_cb,NULL,NULL);
+            unsigned prev=0;
+            while(!jhp_disk_finished()){
+                frame();
+                if(quit||dialog_closed)jhp_disk_cancel();
+                unsigned p=(unsigned)jhp_disk_progress();
+                if(dr==0&&p!=prev){msgDialogProgressBarReset(0);msgDialogProgressBarInc(0,p);prev=p;}
+            }
+            jhp_disk_join();
+            if(dr==0){msgDialogAbort();for(int i=0;i<8&&!quit;i++)frame();}
+        }
+        if(quit)goto net_finish;
+        jhp_diag("DISK_PROFILE block=%u api=%s",jhp_disk_block(),jhp_disk_lv2()?"LV2":"LIBFS");
         static opftp_callbacks_t cb={};
         cb.log=log_cb; cb.log_level=1;
         opftp_server_t* server=opftp_server_create(&cb);
@@ -93,7 +109,7 @@ int main() {
             snprintf(message,sizeof(message),"JHP FTP TURBO\nNo se pudo iniciar el puerto 21 (error %d).\nDesactiva otros servidores FTP y vuelve a abrir.",rc);
             opftp_server_destroy(server); alert(message); goto net_finish;
         }
-        snprintf(message,sizeof(message),"JHP FTP TURBO 1.2\nSERVIDOR FTP ACTIVO\nIP: %s   Puerto: 21\nFileZilla: FTP normal, acceso anonimo\nRaiz: disco interno /dev_hdd0\nISO: carpeta /PS3ISO\nMantener abierta esta aplicacion. Pulsa PS para salir.",ip);
+        snprintf(message,sizeof(message),"JHP FTP TURBO 1.3\nSERVIDOR FTP ACTIVO\nIP: %s   Puerto: 21\nFileZilla: FTP normal, acceso anonimo\nRaiz: disco interno /dev_hdd0\nISO: carpeta /PS3ISO\nMantener abierta esta aplicacion. Pulsa PS para salir.",ip);
         dialog_closed=0;
         rc=msgDialogOpen2((msgType)(MSG_DIALOG_NORMAL|MSG_DIALOG_SINGLE_PROGRESSBAR|MSG_DIALOG_DISABLE_CANCEL_ON),message,dlg_cb,NULL,NULL);
         if(rc==0) {

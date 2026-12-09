@@ -7,7 +7,7 @@ def replace(s,a,b):
 
 p=Path("engine/src/transfer.c")
 s=p.read_text()
-s=replace(s,'#include "tls.h"','#include "tls.h"\n#include "jhp_diag.h"')
+s=replace(s,'#include "tls.h"','#include "tls.h"\n#include "jhp_diag.h"\n#include <malloc.h>')
 # Read available bytes, rather than waiting for a complete network block.
 s=replace(s,'recv(j->data_fd, buf, len, MSG_WAITALL)','recv(j->data_fd, buf, len, 0)')
 # Read readiness takes precedence over HUP, so a final queued tail is not lost.
@@ -133,10 +133,10 @@ s,n=re.subn(r'    cellFsSetIoBufferFromDefaultContainer\(f,\s*PS3_IO_BUFFER_SIZE
                                           CELL_FS_IO_BUFFER_PAGE_SIZE_64KB);
         jhp_diag("HDD_READ_BUFFER fd=%d rc=0x%08x",f,(unsigned)br);
     } else {
-        jhp_diag("HDD_WRITE_MODE fd=%d direct=1 coalesced=65536",f);
+        jhp_diag("HDD_WRITE_MODE fd=%d direct=1 selected_block=%u api=%s",f,jhp_disk_block(),jhp_disk_lv2()?"LV2":"LIBFS");
     }''',s)
 assert n==1, n
-s=replace(s,'    if (cellFsWrite(fd, buf, n, &wrote) != 0) { errno = EIO; return -1; }','''    s32 rc=cellFsWrite(fd, buf, n, &wrote);
+s=replace(s,'    if (cellFsWrite(fd, buf, n, &wrote) != 0) { errno = EIO; return -1; }','''    s32 rc=jhp_disk_write(fd, buf, n, &wrote);
     if(rc!=0) { int e=cell_to_errno(rc); jhp_diag("FS_WRITE_RAW fd=%d requested=%llu rc=0x%08x errno=%d",fd,(unsigned long long)n,(unsigned)rc,e); errno=e; return -1; }''')
 p.write_text(s)
 Path("engine/src/jhp_diag.h").write_text(Path("jhp_ftp/diag.h").read_text())
