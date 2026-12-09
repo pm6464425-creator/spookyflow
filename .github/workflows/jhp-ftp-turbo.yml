@@ -54,6 +54,7 @@ jobs:
           echo "$RUNNER_TEMP/ps3dev/ppu/bin" >> "$GITHUB_PATH"
       - name: Review 3 - build optimized PS3 engine
         run: |
+          python3 jhp_ftp/psl1ght_fs.py
           cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -S engine -B ps3-build -DOPFTP_PS3=1 -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/ps3dk.cmake
           cmake --build ps3-build -j2
           mkdir -p "$PORTLIBS/lib" "$PORTLIBS/include/openps3ftp"
@@ -68,9 +69,7 @@ jobs:
           "$CC" $common -c jhp_ftp/network.c -o network.o
           "$CXX" $common -c jhp_ftp/main.cpp -o main.o
           "$CXX" $common -c jhp_ftp/sample/rsxutil.cpp -o rsxutil.o
-          fs_lib=""
-          if [ -f "$PSL1GHT/ppu/lib/libfs.a" ]; then fs_lib="-lfs"; fi
-          "$CXX" -mcpu=cell main.o network.o rsxutil.o -L"$PORTLIBS/lib" -L"$PSL1GHT/ppu/lib" -lopenps3ftp -lmbedtls -lmbedx509 -lmbedcrypto -lsysfs $fs_lib -lfs_stub -lnet -lnetctl -lsysmodule -lrsx -lgcm_sys -lsysutil -lio -llv2 -lrt -lm -lz -o jhp.elf
+          "$CXX" -mcpu=cell main.o network.o rsxutil.o -L"$PORTLIBS/lib" -L"$PSL1GHT/ppu/lib" -lopenps3ftp -lmbedtls -lmbedx509 -lmbedcrypto -lsysfs -lnet -lnetctl -lsysmodule -lrsx -lgcm_sys -lsysutil -lio -llv2 -lrt -lm -lz -o jhp.elf
           powerpc64-ps3-elf-readelf -h jhp.elf
           sprxlinker jhp.elf
       - name: Review 5 - package standalone EBOOT with unique title ID
