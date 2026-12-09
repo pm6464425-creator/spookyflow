@@ -26,7 +26,7 @@ jobs:
           grep -q 'cellFsSetIoBufferFromDefaultContainer' engine/src/fs_ps3.c
       - name: Review 1 - host build and upstream FTP protocol tests
         run: |
-          cmake -S engine -B host -DCMAKE_BUILD_TYPE=Debug
+          cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -S engine -B host -DCMAKE_BUILD_TYPE=Debug
           cmake --build host -j2
           ctest --test-dir host --output-on-failure
       - name: Review 2 - validate native app lifecycle and isolated scope
@@ -54,7 +54,7 @@ jobs:
           echo "$RUNNER_TEMP/ps3dev/ppu/bin" >> "$GITHUB_PATH"
       - name: Review 3 - build optimized PS3 engine
         run: |
-          cmake -S engine -B ps3-build -DOPFTP_PS3=1 -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/ps3dk.cmake
+          cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -S engine -B ps3-build -DOPFTP_PS3=1 -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/ps3dk.cmake
           cmake --build ps3-build -j2
           cmake --install ps3-build
       - name: Review 4 - build and link native application
