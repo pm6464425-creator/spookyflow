@@ -109,7 +109,7 @@ jobs:
           "$CC" $common -DOPFTP_PS3=1 -c engine/src/thread.c -o thread.o
           "$CXX" $common -c jhp_resident/manager.cpp -o manager.o
           "$CXX" $common -c jhp_ftp/sample/rsxutil.cpp -o rsxutil.o
-          "$CXX" -mcpu=cell manager.o diag.o disk.o thread.o rsxutil.o -L"$PSL1GHT/ppu/lib" -lsysfs -lrsx -lgcm_sys -lsysutil -lio -llv2 -lrt -lm -lz -o manager.elf
+          "$CXX" -mcpu=cell manager.o diag.o disk.o thread.o rsxutil.o -L"$PSL1GHT/portlibs/ppu/lib" -L"$PSL1GHT/ppu/lib" -lsysfs -lrsx -lgcm_sys -lsysutil -lio -llv2 -lrt -lm -lz -o manager.elf
           sprxlinker manager.elf
       - name: Package manager and genuine resident module under separate title
         run: |
