@@ -25,6 +25,7 @@ jobs:
           grep -q 'MSG_WAITALL' engine/src/transfer.c
           grep -q 'cellFsSetIoBufferFromDefaultContainer' engine/src/fs_ps3.c
           python3 jhp_ftp/transfer_patch.py
+          python3 jhp_ftp/path_patch.py
       - name: Review 1 - host build and upstream FTP protocol tests
         run: |
           cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -S engine -B host -DCMAKE_BUILD_TYPE=Debug
@@ -33,6 +34,7 @@ jobs:
           driver=$(find host -type f -name ftp_server_main -perm -111 | head -n1)
           test -n "$driver"
           python3 jhp_ftp/test_pipeline.py "$driver"
+          python3 jhp_ftp/test_paths.py "$driver"
       - name: Review 2 - validate native app lifecycle and isolated scope
         run: |
           python3 - <<'PY'
@@ -83,21 +85,21 @@ jobs:
           set -euxo pipefail
           mkdir -p stage/USRDIR output
           make_self_npdrm jhp.elf stage/USRDIR/EBOOT.BIN UP0001-JHPFT0001_00-0000000000000000
-          sed -e 's/NPXS91337/JHPFT0001/g' -e 's/>OpenPS3FTP</>JHP FTP TURBO</' -e 's/>04.04</>01.03</' engine/pkg/PARAM.SFO.xml > jhp.sfo.xml
+          sed -e 's/NPXS91337/JHPFT0001/g' -e 's/>OpenPS3FTP</>JHP FTP TURBO</' -e 's/>04.04</>01.04</' engine/pkg/PARAM.SFO.xml > jhp.sfo.xml
           sfo --fromxml jhp.sfo.xml stage/PARAM.SFO
           python3 jhp_ftp/icon.py
-          pkg --contentid UP0001-JHPFT0001_00-0000000000000000 stage/ output/JHP_FTP_TURBO_1.3.pkg
+          pkg --contentid UP0001-JHPFT0001_00-0000000000000000 stage/ output/JHP_FTP_TURBO_1.4.pkg
       - name: Review 6 - independently decrypt and validate actual PKG
         run: |
-          python3 jhp_ftp/verify.py output/JHP_FTP_TURBO_1.3.pkg stage/USRDIR/EBOOT.BIN
+          python3 jhp_ftp/verify.py output/JHP_FTP_TURBO_1.4.pkg stage/USRDIR/EBOOT.BIN
           sha256sum output/*.pkg | tee output/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: JHP_FTP_TURBO_1.3
+          name: JHP_FTP_TURBO_1.4
           path: output/
           if-no-files-found: error
       - name: Publish build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "jhp-ftp-turbo-1.3-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 1.3 - standalone CFW test build' --notes 'Adaptive verified disk calibration, aligned upload buffers, native write API comparison and short network prefill telemetry. Host tests and package verification only; console calibration and 30 MB/s target not yet verified.'
+          gh release create "jhp-ftp-turbo-1.4-${GITHUB_SHA:0:8}" output/* --target "$GITHUB_SHA" --prerelease --title 'JHP FTP TURBO 1.4 - standalone CFW test build' --notes 'Rooted FTP path resolution correction and multi-session directory regression tests; retains 1.3 transfer engine. Standalone recovery build; not a resident plugin.'
