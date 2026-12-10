@@ -331,8 +331,12 @@ s=rep(s,'if(y>=1920 && y<=2035 && o>0 && (clean[i]==0 || strstr(stem,"(") || str
                 /* A leading year is release metadata when followed by
                  * a title, except a numeric title followed by its year.
                  * A lone numeric title (1917, 2012, 1984) stays intact. */
-                if(!o && *next &&
-                   !(strlen(next)==4 && strspn(next,"0123456789")==4)){
+                if(!o && *next){
+                    size_t nd=strspn(next,"0123456789");
+                    const char *tail=next+nd;
+                    while(*tail==' ')tail++;
+                    int explicit_numeric_title=nd==4 && !*tail &&
+                        (strchr(stem,'(')!=NULL || strchr(stem,'[')!=NULL);
                     /* Do not consume the numeric title if the stem has an
                      * explicit later four-digit release year. */
                     const char *q=next;int later=0;
@@ -350,7 +354,7 @@ s=rep(s,'if(y>=1920 && y<=2035 && o>0 && (clean[i]==0 || strstr(stem,"(") || str
                         }
                         q=end;while(*q==' ')q++;
                     }
-                    if(!later){*year=y;continue;}
+                    if(!later && !explicit_numeric_title){*year=y;continue;}
                 }
                 if(o>0 && !*year && (!*next ||
                     (i>0 && (strstr(stem,"(")||strstr(stem,"["))))){
@@ -431,7 +435,7 @@ tests=[
  ("1999 Toy Story 2","Toy Story 2",1999),
  ("47 Ronin (2013)","47 Ronin",2013),
  ("1984","1984",0),
- ("2009 2012","2009",2012),
+ ("2009 2012","2012",2009),
  ("2025_Zootopia.2.1080p","Zootopia 2",2025),
  ("2018 Grinch 3D_2","Grinch",2018),
  ("2030 Future Movie","Future Movie",2030),
@@ -441,7 +445,7 @@ tests=[
 # No real movie's identity is inferred from a naked ambiguous number pair.
 # Remove the deliberately ambiguous unparenthesized test and instead test
 # unambiguous title-first with explicit year.
-tests[16]=("2012 (2009)","2012",2009)
+tests.append(("2012 (2009)","2012",2009))
 import json
 with tempfile.TemporaryDirectory() as td:
     t=Path(td)/'test.c'
@@ -453,5 +457,5 @@ with tempfile.TemporaryDirectory() as td:
     exe=Path(td)/'test'
     subprocess.run(['cc','-std=gnu99','-Wall','-Wextra','-Werror','-fsanitize=undefined',str(t),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
-    print('PASS JHP BDISO 20 real-parser + 2 alias regressions')
+    print('PASS JHP BDISO 21 real-parser + 2 alias regressions')
 print('PASS JHP BDISO v2 isolated corrections')
