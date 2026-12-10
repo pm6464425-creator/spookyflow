@@ -1,0 +1,27 @@
+name: SNES V5 standalone Windows tool
+on:
+  push:
+    branches: ['tools/snes-cover-v5']
+    paths: ['snes-v5-tool.py','.github/workflows/snes-v5-windows.yml']
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pillow pyinstaller
+      - run: python snes-v5-tool.py --self-test
+      - run: python -m PyInstaller --clean --noconfirm --onefile --name SPOOKYFLOW_SNES_V5 snes-v5-tool.py
+      - shell: pwsh
+        run: |
+          & ./dist/SPOOKYFLOW_SNES_V5.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Windows executable selftest failed' }
+          Copy-Item snes-v5-tool.py dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SNES_V5_WINDOWS
+          path: dist/
+          if-no-files-found: error
