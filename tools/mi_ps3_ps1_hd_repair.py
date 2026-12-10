@@ -41,6 +41,7 @@ s=rep(s,'    if (name[0]) n = add(out, n, max, COVER_DL_DIR, "/", name);',
         char base[COVER_PATH_MAX];
         ps1_hd_base(game_path,base,sizeof(base));
         n=add(out,n,max,base,NULL,NULL);
+        n=add(out,n,max,base,".backup",NULL);
     }
     if (name[0]) n = add(out, n, max, COVER_DL_DIR, "/", name);''')
 # Verify a file is actually decodable, not merely present.
@@ -69,11 +70,11 @@ static unsigned ps1_native_rank(unsigned w,unsigned h)
 static unsigned ps1_existing_rank(const CoverIO *io,const CoverDlItem *it,
                                    const char *id,uint8_t *buf)
 {
-    CoverCand c[4];
+    CoverCand c[6];
     int n,k,e;
     unsigned best=0;
     if(!io->read_at || !io->is_file || !io->decode)return 0;
-    n=cover_candidates(PLAT_PS1,it->path,it->is_dir,id,NULL,c,4);
+    n=cover_candidates(PLAT_PS1,it->path,it->is_dir,id,NULL,c,6);
     for(k=0;k<n;k++)for(e=0;e<SF_ARRAY_LEN(k_exts);e++){
         char path[COVER_PATH_MAX+16];
         unsigned w=0,h=0,q;
@@ -99,6 +100,34 @@ static void ps1_drop_processed(const CoverIO *io,const CoverDlItem *it)
     snprintf(p,sizeof(p),"%s.none",stem);io->remove(io->ctx,p);
     snprintf(p,sizeof(p),"%s.cvr",stem);io->remove(io->ctx,p);
 }
+/* LV2 rename does not overwrite an existing target. Keep the previous
+   managed image recoverable even if publication is interrupted. */
+static int ps1_publish(const CoverIO *io,const char *from,const char *to,const char *base,int png)
+{
+    char backup[COVER_PATH_MAX+24];
+    int backed=0;
+    snprintf(backup,sizeof(backup),"%s.backup.%s",base,png?"png":"jpg");
+    if(io->is_file(io->ctx,to)){
+        if(io->is_file(io->ctx,backup)){
+            if(ps1_decodable_art(io,to) || !ps1_decodable_art(io,backup)){
+                if(io->remove(io->ctx,backup)!=0)return -1;
+            }else{
+                /* Backup holds the usable original; discard only invalid managed file. */
+                if(io->remove(io->ctx,to)!=0)return -1;
+            }
+        }
+        if(io->is_file(io->ctx,to)){
+            if(io->publish_iso_cover(io->ctx,to,backup)!=0)return -1;
+            backed=1;
+        }
+    }
+    if(io->publish_iso_cover(io->ctx,from,to)!=0){
+        if(backed)(void)io->publish_iso_cover(io->ctx,backup,to);
+        return -1;
+    }
+    if(io->is_file(io->ctx,backup))(void)io->remove(io->ctx,backup);
+    return 0;
+}
 /* 1 = published, 0 = all sources not found, -1 = network/decode/storage error.
    One download worker owns the staging names. No writes to ROMs or user art. */
 static int ps1_fetch_native(CoverDl *d,CoverDlItem *it,uint8_t *buf,
@@ -109,7 +138,7 @@ static int ps1_fetch_native(CoverDl *d,CoverDlItem *it,uint8_t *buf,
     unsigned bestq=existing;
     int u,failed=0;
     if(!io->write_file || !io->decode || !io->mkdir || !io->remove ||
-       !io->publish_iso_cover || !io->is_dir)return -1;
+       !io->publish_iso_cover || !io->is_dir || !io->is_file)return -1;
     (void)io->mkdir(io->ctx,PS1_HD_DIR);
     if(!io->is_dir(io->ctx,PS1_HD_DIR))return -1;
     ps1_hd_base(it->path,base,sizeof(base));
@@ -159,10 +188,12 @@ static int ps1_fetch_native(CoverDl *d,CoverDlItem *it,uint8_t *buf,
         log_printf("covers: ps1 NATIVE_CANDIDATE %ux%u %u bytes %s",w,h,(unsigned)len,url);
     }
     if(best[0]){
-        if(!d->cancel && io->publish_iso_cover(io->ctx,best,dest)==0){
+        if(!d->cancel && ps1_publish(io,best,dest,base,sf_ends_with_i(dest,".png"))==0){
             char alt[COVER_PATH_MAX+24];
             snprintf(alt,sizeof(alt),"%s.%s",base,sf_ends_with_i(dest,".jpg")?"png":"jpg");
             if(strcmp(alt,dest)) (void)io->remove(io->ctx,alt);
+            snprintf(alt,sizeof(alt),"%s.backup.%s",base,sf_ends_with_i(dest,".jpg")?"png":"jpg");
+            (void)io->remove(io->ctx,alt);
             ps1_drop_processed(io,it);
             log_printf("covers: ps1 VERIFIED_NATIVE_SAVED %s",dest);
             return 1;
@@ -206,7 +237,7 @@ p.write_text(s)
 # Full resolution only inside the managed PS1 art namespace.
 p=Path("src/ps3/ps3_covers.c");t=p.read_text()
 t=rep(t,'    return decode_any(path, R_COVER_MAX_W, R_COVER_MAX_H, COVER_SRC_MAX_DIM, w, h, rgba);',
-    '''    if(strncmp(path,COVER_DL_DIR "/ps1_hd/",sizeof(COVER_DL_DIR "/ps1_hd/")-1)==0)
+    '''    if(strncmp(path,COVER_DL_DIR "/ps1_hd/",sizeof(COVER_DL_DIR "/ps1_hd/")-1)==0 && strstr(path,".stage."))
         return decode_any(path,COVER_SRC_MAX_DIM,COVER_SRC_MAX_DIM,COVER_SRC_MAX_DIM,w,h,rgba);
     return decode_any(path, R_COVER_MAX_W, R_COVER_MAX_H, COVER_SRC_MAX_DIM, w, h, rgba);''')
 p.write_text(t)
@@ -265,6 +296,8 @@ with tempfile.TemporaryDirectory() as d:
 int main(void){
     assert(ps1_native_rank(1024,1024)>ps1_native_rank(500,500));
     assert(ps1_native_rank(768,768)>ps1_native_rank(767,767));
+    assert(ps1_native_rank(1800,1800)>ps1_native_rank(1600,1600));
+    assert(ps1_native_rank(2048,2048)>ps1_native_rank(1800,1800));
     assert(ps1_native_rank(2048,2048)>ps1_native_rank(1440,1440));
     assert(ps1_native_rank(500,500)>0);
     assert(ps1_native_rank(800,1000)>0);
