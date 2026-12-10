@@ -30,7 +30,7 @@ index={}
 catalog=[]
 for repo in REPOS:
     api='https://api.github.com/repos/libretro-thumbnails/'+repo+'/git/trees/master?recursive=1'
-    data=json.loads(req(api))
+    data=json.loads(Path('snes-v5-source-index.json').read_text(encoding='utf8'))[REPOS.index(repo)]
     assert not data.get('truncated')
     for x in data['tree']:
         p=x['path']
