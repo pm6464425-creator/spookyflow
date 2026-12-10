@@ -301,7 +301,7 @@ for y in range(5*S,245*S):
               10*math.exp(-((yy-7)/2.2)**2))
         if a:gp[x,y]=(237,248,255,a)
 case=Image.alpha_composite(case,gloss)
-case=case.resize((275,250),Image.Resampling.LANCZOS)
+case=case.resize((275,250),getattr(Image,"Resampling",Image).LANCZOS)
 assert case.size==(275,250)
 assert case.getpixel((150,150))[3]<20 and case.getpixel((12,125))[3]>245
 out=io.BytesIO();case.save(out,format="PNG",optimize=True);blob=out.getvalue()
