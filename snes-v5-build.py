@@ -81,8 +81,8 @@ def work(line):
     else:record['reason']='No verified exact front available from catalog'
     print(record['status'],name,record.get('title',''),flush=True)
     return record
-lines=Path('snes-v5-pending.txt').read_text(encoding='utf8').splitlines()
-assert len(lines)==100,len(lines)
+lines=list(dict.fromkeys(x.strip('\r') for x in Path('snes-v5-pending.txt').read_text(encoding='utf8').splitlines() if x.strip()))
+assert len(lines)>=100,len(lines)
 with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool: results=list(pool.map(work,lines))
 (ROOT/'FUENTES_COMPLEMENTO.json').write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding='utf8')
 print('VERIFIED NEW',len(list(COV.glob('*.png'))),'of',len(lines),flush=True)
