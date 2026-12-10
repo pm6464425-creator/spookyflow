@@ -1,8 +1,8 @@
 name: MI PS3 - PS1 V5 verified multi-source covers
 on:
   push:
-    branches: [feature/mi-ps3-ps1-hd-repair]
-    paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py', 'tools/mi_ps3_ps1_hd_repair.py', 'tools/mi_ps3_ps1_v4.py', 'tools/mi_ps3_ps1_v5.py']
+    branches: [feature/mi-ps3-bdiso-cover-repair]
+    paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py', 'tools/mi_ps3_ps1_hd_repair.py', 'tools/mi_ps3_ps1_v4.py', 'tools/mi_ps3_ps1_v5.py', 'tools/mi_ps3_bdiso_repair.py']
   workflow_dispatch:
 permissions:
   contents: write
@@ -292,6 +292,34 @@ jobs:
           python3 tools/mi_ps3_ps1_v5.py
           sha256sum -c /tmp/ps1-v5-protected
           python3 -m py_compile tools/mi_ps3_ps1_v5.py
+      - name: BDISO-only verified poster search and recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          find src -type f ! -path 'src/ps3/sf_bdiso_art.c' ! -path 'src/ps3/ps3_covers.c' ! -path 'src/core/coverart.c' ! -path 'src/core/cover_diag.c' ! -path 'src/core/movie_catalog.c' -print0 | sort -z | xargs -0 sha256sum > /tmp/bdiso-protected
+          python3 -m py_compile tools/mi_ps3_bdiso_repair.py
+          python3 tools/mi_ps3_bdiso_repair.py
+          sha256sum -c /tmp/bdiso-protected > /tmp/bdiso-protected-result
+          echo "PASS all other source files unchanged"
+          gcc -shared -fPIC -O2 -Isrc/core src/core/movie_catalog.c -o /tmp/bdiso-catalog.so
+          python3 - <<'PY'
+          import ctypes,json
+          c=ctypes.CDLL('/tmp/bdiso-catalog.so')
+          f=c.movie_catalog_pick
+          f.argtypes=[ctypes.c_char_p,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_size_t,ctypes.c_char_p,ctypes.c_size_t]
+          def hit(q,y,rows):
+              a=ctypes.create_string_buffer(1400);b=ctypes.create_string_buffer(256)
+              r=f(json.dumps({'metas':rows}).encode(),q.encode(),y,a,len(a),b,len(b))
+              return r,b.value.decode()
+          def row(n,y,i):return dict(name=n,releaseInfo=str(y),poster='https://images.metahub.space/poster/medium/tt%07d/img'%i)
+          assert hit('Rio',2011,[row('Rio 2',2014,1),row('Rio',2011,2)])==(1,'Rio')
+          assert hit('Final Destination',2000,[row('Final Destination 5',2011,1),row('Final Destination',2000,2)])==(1,'Final Destination')
+          assert hit('Final Destination V',2011,[row('Final Destination 5',2011,1)])==(1,'Final Destination 5')
+          assert hit('Avatar',2009,[row('Avatar The Way of Water',2022,1)])==(0,'')
+          assert hit('King Kong',0,[row('King Kong',1933,1),row('King Kong',2005,2)])==(0,'')
+          assert hit('King Kong',2005,[row('King Kong',1933,1),row('King Kong',2005,2)])==(1,'King Kong')
+          print('PASS six BDISO exact title/year/ambiguity regressions')
+          PY
       - name: Cache PS3 toolchain
         uses: actions/cache@v4
         id: cache-ps3dev
