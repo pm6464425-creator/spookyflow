@@ -151,6 +151,12 @@ def run(root,update=False):
     items=manifest(root);cov=root/'COVERS';cov.mkdir(exist_ok=True)
     provenance=load(root/'PROCEDENCIA.json',{});cat=load(root/'CATALOGO_PORTADAS.json',[])
     backup=root/'CARATULAS_SNES_SPOOKYFLOW.zip';rep=[];todo=[]
+    identity=load(root/'IDENTIDAD_ROMS.json',{})
+    known={}
+    for row in identity.get('roms',[]):
+        if row.get('estado')=='SHA1_EXACTO' and row.get('titulo_catalogo'):
+            known.setdefault(row['portada'],set()).add(row['titulo_catalogo'])
+    conflicts={n for n,v in identity.get('grupos',{}).items() if v=='CONFLICTO_NO_RESUELTO'}
     for it in items:
         n=it['salida'];b=read_valid(cov/n)
         if b is None and backup.is_file():
@@ -169,7 +175,14 @@ def run(root,update=False):
     def fix(triple):
         it,b,prev=triple;n=it['salida']
         # Do not try ambiguous ROM identity based on a guessed alias.
-        if update and prev.get('bloqueo_identidad'): data,info=None,{'intentos':[]}
+        titles=known.get(n,set())
+        verified=bool(titles) and n not in conflicts and len({key(x) for x in titles})==1
+        if update and verified:
+            # Use only the SHA1-verified title, not potentially misleading file aliases.
+            title=sorted(titles)[0]
+            data,info=online(dict(it,nombre=title,fuentes=[]),cat)
+            if data is not None:info['identidad']='SHA1_EXACTO: '+title
+        elif update and (prev.get('bloqueo_identidad') or n in conflicts):data,info=None,{'intentos':[]}
         else:data,info=online(it,cat) if update else (None,{'intentos':[]})
         if data is not None:
             b=data;prev=info
@@ -209,7 +222,7 @@ def load_dat(root):
         for block in re.split(r'(?m)^game\s*\(',p.read_text(encoding='utf-8-sig',errors='replace'))[1:]:
             name=re.search(r'(?m)^\s*name "([^"\r\n]+)"',block)
             if not name:continue
-            for rom in re.finditer(r'\brom\s*\([^)]*?\bsize\s+(\d+)\s+crc\s+([0-9A-Fa-f]{8})\s+md5\s+[0-9A-Fa-f]+\s+sha1\s+([0-9A-Fa-f]{40})',block):
+            for rom in re.finditer(r'\brom\s*\([^\r\n]*?\bsize\s+(\d+)\s+crc\s+([0-9A-Fa-f]{8})\s+md5\s+[0-9A-Fa-f]+\s+sha1\s+([0-9A-Fa-f]{40})',block):
                 # SHA-1 exact wins; CRC alone never asserts identity.
                 shaidx[rom[3].upper()]=name[1];crcidx.setdefault((rom[2].upper(),int(rom[1])),set()).add(name[1])
     return shaidx,crcidx
@@ -271,6 +284,12 @@ def selftest():
         except ValueError:pass
         else:raise AssertionError('ambiguous ZIP')
         atomic(p/'a.png',custom('Test.png'));assert read_valid(p/'a.png')
+        test=rom_fingerprints(b)
+        dat='game (\n name "Test Game (USA)"\n rom ( name "Test Game (USA).sfc" size '+str(len(b))+' crc '+test['crc32']+' md5 '+hashlib.md5(b).hexdigest()+' sha1 '+test['sha1_rom']+' )\n)\n'
+        (p/'Nintendo - test.dat').write_text(dat,encoding='utf8')
+        sh,cr=load_dat(p)
+        assert sh[test['sha1_rom']]=='Test Game (USA)'
+        assert 'Test Game (USA)' in cr[(test['crc32'],len(b))]
     print('SELFTEST OK: formato, personalizacion, integridad, atomicidad, SHA1 normalizado, ZIP ROM, conflicto')
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--root',type=Path,default=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent);ap.add_argument('--update',action='store_true');ap.add_argument('--roms',type=Path);ap.add_argument('--scan-interactive',action='store_true');ap.add_argument('--self-test',action='store_true');a=ap.parse_args()
