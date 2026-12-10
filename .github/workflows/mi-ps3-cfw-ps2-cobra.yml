@@ -1,13 +1,13 @@
-name: MI PS3 - PS1 V5 verified multi-source covers
+name: JHP MI PS3 - BDISO v2 verified surgical EBOOT
 on:
   push:
-    branches: [feature/mi-ps3-bdiso-cover-repair]
+    branches: [fix/jhp-bdiso-year-online-v2]
     paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py', 'tools/mi_ps3_ps1_hd_repair.py', 'tools/mi_ps3_ps1_v4.py', 'tools/mi_ps3_ps1_v5.py', 'tools/mi_ps3_bdiso_repair.py']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: mi-ps3-ps1-hd-repair
+  group: jhp-bdiso-v2
   cancel-in-progress: true
 jobs:
   build-verified-pkg:
