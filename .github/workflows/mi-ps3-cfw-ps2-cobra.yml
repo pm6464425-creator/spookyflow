@@ -1,13 +1,13 @@
-name: MI PS3 - PS3ISO cover quality V2
+name: MI PS3 - PS1 native cover repair
 on:
   push:
-    branches: [feature/mi-ps3-ps3iso-cover-quality-v2]
+    branches: [feature/mi-ps3-ps1-hd-repair]
     paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: mi-ps3-ps3iso-cover-quality-v2
+  group: mi-ps3-ps1-hd-repair
   cancel-in-progress: true
 jobs:
   build-verified-pkg:
@@ -267,6 +267,14 @@ jobs:
               except Exception as e:print("HQ unavailable",game,str(e))
           assert ok>0,"No genuine native HD front cover confirmed"
           PY
+      - name: PS1-only native art validation, repair and frontal case texture
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq python3-pil
+          sha256sum src/core/layout.c src/core/ui.c src/core/render.h src/core/scanner.c src/core/library.c src/core/app.c src/ps3/main.c src/ps3/ps3_webman.c src/ps3/sf_ps2_mount.c src/ps3/sf_cobra_mount.c src/ps3/sf_bdiso_art.c > /tmp/ps1-protected
+          python3 tools/mi_ps3_ps1_hd_repair.py
+          sha256sum -c /tmp/ps1-protected
       - name: Cache PS3 toolchain
         uses: actions/cache@v4
         id: cache-ps3dev
@@ -364,10 +372,23 @@ jobs:
           name: MI_PS3_RESTORATION_REBUILT_FULL
           path: restoration-output/MI_PS3_REBUILT_FULL.pkg
           if-no-files-found: error
-      - name: Publish verified extracted EBOOT for exact original package reconstruction
+      - name: Verify unchanged package payload before publishing full PKG
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="mi-ps3-ps3iso-quality-v2-$(echo "$GITHUB_SHA" | cut -c1-8)"
-          gh release create "$tag" restoration-output/EBOOT.BIN --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'MI PS3 - PS3ISO cover quality V2 executable' --notes 'Compiled NPDRM executable only. Preserve all original package files using exact original MI PS3.pkg.'
+          python3 - <<'PY'
+          import sys, hashlib
+          from pathlib import Path
+          sys.path.insert(0,"tools")
+          from build_mi_ps3_patch import items
+          data=items(Path("spookyflow.pkg"))
+          manifest={k:hashlib.sha256(v).hexdigest() for k,v in data.items() if k!="USRDIR/EBOOT.BIN"}
+          digest=hashlib.sha256("".join(k+"\t"+v+"\n" for k,v in sorted(manifest.items())).encode()).hexdigest()
+          print("Original non-EBOOT payload gate:",len(manifest),digest)
+          assert len(manifest)==102 and digest=="3796aa1e2aee2ed246553260084dc1be2b47ea13e6538902c2cd09b1dba9e36c", "Original resources differ; do not publish a replacement PKG"
+          PY
+          cp spookyflow.pkg MI_PS3_PS1_HD_REPARACION.pkg
+          sha256sum MI_PS3_PS1_HD_REPARACION.pkg
+          tag="mi-ps3-ps1-hd-repair-$(echo "$GITHUB_SHA" | cut -c1-8)"
+          gh release create "$tag" MI_PS3_PS1_HD_REPARACION.pkg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'MI PS3 - PS1 native covers repair' --notes 'PS1-only source patch. Unchanged non-EBOOT package payload verified against original. Physical PS3 test required. Native source resolution varies by game.'
