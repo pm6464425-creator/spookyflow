@@ -56,8 +56,10 @@ static int ps1_v5_infer_serial(const char *path,char *id,size_t cap)
     while(strip_one_ext(name)){}
     if(!ps1_name_catalog_match(name,ps1_v5_names,sizeof(ps1_v5_names)-1,match,sizeof(match)))return 0;
     for(i=0;ps1_v5_ids[i].name;i++)if(!strcmp(match,ps1_v5_ids[i].name)){
+        /* The regional title and disc have already been selected by the
+           matcher. Multiple pressings of that exact release may differ
+           in serial. This representative is for COVER lookup only. */
         if(!found)found=ps1_v5_ids[i].serial;
-        else if(strcmp(found,ps1_v5_ids[i].serial))return 0; /* ambiguous disc edition */
     }
     if(!found)return 0;
     sf_strlcpy(id,found,cap);
@@ -153,7 +155,7 @@ int main(void){
  const char *samples[]={"Ace Combat 3.cue","Tekken 3 (USA).bin","Metal Gear Solid (USA) (Disc 1).cue","Crash Bandicoot (USA).iso","Resident Evil 2 (USA) (Disc 1).cue","Gran Turismo (USA).chd","Final Fantasy VII (USA) (Disc 1).pbp","Castlevania - Symphony of the Night (USA).bin.ntfs[PSXISO]"};
  int matched=0,i;
  for(i=0;i<8;i++){
-   if(ps1_v5_infer_serial(samples[i],id,sizeof id)){printf("MATCH %s -> %s\n",samples[i],id);matched++;}
+   if(ps1_v5_infer_serial(samples[i],id,sizeof id)){printf("MATCH %s -> %s\n",samples[i],id);matched++;}else printf("UNMATCHED %s\n",samples[i]); fflush(stdout);
  }
  assert(ps1_v5_infer_serial(samples[0],id,sizeof id) && !strcmp(id,"SLUS00972"));
  assert(matched>=5);
