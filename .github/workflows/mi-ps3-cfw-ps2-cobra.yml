@@ -2,7 +2,7 @@ name: MI PS3 - PS1 native cover repair
 on:
   push:
     branches: [feature/mi-ps3-ps1-hd-repair]
-    paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py']
+    paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py', 'tools/mi_ps3_ps1_hd_repair.py']
   workflow_dispatch:
 permissions:
   contents: write
@@ -271,6 +271,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
           sudo apt-get install -y -qq python3-pil
           sha256sum src/core/layout.c src/core/ui.c src/core/render.h src/core/scanner.c src/core/library.c src/core/app.c src/ps3/main.c src/ps3/ps3_webman.c src/ps3/sf_ps2_mount.c src/ps3/sf_cobra_mount.c src/ps3/sf_bdiso_art.c > /tmp/ps1-protected
           python3 tools/mi_ps3_ps1_hd_repair.py

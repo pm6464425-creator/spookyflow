@@ -63,7 +63,7 @@ static unsigned ps1_native_rank(unsigned w,unsigned h)
     /* Jewel-case front; permit legitimate portrait and wide regional inserts,
        but not very narrow spines or full front/back wraparound scans. */
     if(w*100u<h*55u || h*100u<w*55u)return 0;
-    return (w<h?w:h)*4194305u/2048u + (w*h)/2048u;
+    return (w<h?w:h)*2049u + (w*h)/2048u;
 }
 static void ps1_drop_processed(const CoverIO *io,const CoverDlItem *it)
 {
@@ -122,7 +122,8 @@ static int ps1_fetch_native(CoverDl *d,CoverDlItem *it,uint8_t *buf,
             free(rgba);io->remove(io->ctx,tmp);failed=1;continue;
         }
         free(rgba);
-        snprintf(nextbest,sizeof(nextbest),"%s.best.%s",base,png?"png":"jpg");
+        snprintf(nextbest,sizeof(nextbest),"%s.best.%d.%s",base,u,png?"png":"jpg");
+        (void)io->remove(io->ctx,nextbest);
         if(io->publish_iso_cover(io->ctx,tmp,nextbest)!=0){
             io->remove(io->ctx,tmp);failed=1;continue;
         }
@@ -132,6 +133,8 @@ static int ps1_fetch_native(CoverDl *d,CoverDlItem *it,uint8_t *buf,
         log_printf("covers: ps1 NATIVE_CANDIDATE %ux%u %u bytes %s",w,h,(unsigned)len,url);
     }
     if(best[0]){
+        if(!d->cancel && io->is_file && io->is_file(io->ctx,dest) &&
+           !ps1_decodable_art(io,dest)) (void)io->remove(io->ctx,dest);
         if(!d->cancel && io->publish_iso_cover(io->ctx,best,dest)==0){
             ps1_drop_processed(io,it);
             log_printf("covers: ps1 VERIFIED_NATIVE_SAVED %s",dest);
