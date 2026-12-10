@@ -1,0 +1,18 @@
+name: SNES V5 standalone cover recovery
+on:
+  push:
+    branches: ['tools/snes-cover-v5']
+    paths: ['snes-v5-pending.txt','snes-v5-build.py','.github/workflows/snes-v5.yml']
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install Pillow
+      - run: python3 snes-v5-build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SNES_V5_RECUPERADAS
+          path: snes-v5-output/
+          if-no-files-found: error
