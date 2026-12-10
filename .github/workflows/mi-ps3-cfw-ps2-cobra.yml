@@ -1,8 +1,8 @@
-name: MI PS3 - PS1 V4 auto and real case
+name: MI PS3 - PS1 V5 verified multi-source covers
 on:
   push:
     branches: [feature/mi-ps3-ps1-hd-repair]
-    paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py', 'tools/mi_ps3_ps1_hd_repair.py', 'tools/mi_ps3_ps1_v4.py']
+    paths: ['.github/workflows/mi-ps3-cfw-ps2-cobra.yml', 'tools/mi_ps3_cfw_ps2_only.py', 'src/ps3/ps3_fs.c', 'tests/test_mi_ps3_auto_folders.py', 'tools/mi_ps3_ps2_cover_fix.py', 'tools/mi_ps3_hd_fast_covers.py', 'tools/mi_ps3_ps3_cover_repair.py', 'tools/mi_ps3_iso_native_hd_upgrade.py', 'tools/mi_ps3_ps1_hd_repair.py', 'tools/mi_ps3_ps1_v4.py', 'tools/mi_ps3_ps1_v5.py']
   workflow_dispatch:
 permissions:
   contents: write
@@ -284,6 +284,14 @@ jobs:
           python3 tools/mi_ps3_ps1_v4.py
           sha256sum -c /tmp/ps1-v4-protected
           python3 -m py_compile tools/mi_ps3_ps1_v4.py
+      - name: PS1 V5 serial resolution and multi-source regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum src/core/images_data.c src/core/layout.c src/core/app.c src/core/scanner.c src/core/library.c src/core/ui.c src/ps3/main.c src/ps3/ps3_tabimg.c src/ps3/ps3_webman.c src/ps3/sf_ps2_mount.c src/ps3/sf_cobra_mount.c > /tmp/ps1-v5-protected
+          python3 tools/mi_ps3_ps1_v5.py
+          sha256sum -c /tmp/ps1-v5-protected
+          python3 -m py_compile tools/mi_ps3_ps1_v5.py
       - name: Cache PS3 toolchain
         uses: actions/cache@v4
         id: cache-ps3dev
