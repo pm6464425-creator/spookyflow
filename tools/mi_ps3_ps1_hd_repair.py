@@ -11,7 +11,7 @@ def rep(s,a,b):
 p=Path("src/core/coverart.c")
 s=p.read_text()
 s=rep(s,"return (uint8_t)(plat==PLAT_SNES ? 8 : plat==PLAT_ARCADE ? CVR_VERSION : 9);",
-      "return (uint8_t)(plat==PLAT_PS1 ? 12 : plat==PLAT_SNES ? 8 : plat==PLAT_ARCADE ? CVR_VERSION : 9);")
+      "return (uint8_t)(plat==PLAT_PS1 ? 13 : plat==PLAT_SNES ? 8 : plat==PLAT_ARCADE ? CVR_VERSION : 9);")
 helper=r'''
 #define PS1_HD_DIR COVER_DL_DIR "/ps1_hd"
 static void ps1_hd_base(const char *path,char *out,size_t cap)
@@ -37,12 +37,12 @@ static int ps1_decodable_art(const CoverIO *io,const char *path)
 s=rep(s,"int cover_candidates(int plat, const char *game_path, int is_dir, const char *id,",
     helper+"\nint cover_candidates(int plat, const char *game_path, int is_dir, const char *id,")
 s=rep(s,'    if (name[0]) n = add(out, n, max, COVER_DL_DIR, "/", name);',
-    '''    if (name[0]) n = add(out, n, max, COVER_DL_DIR, "/", name);
-    if (plat==PLAT_PS1) {
+    '''    if (plat==PLAT_PS1) {
         char base[COVER_PATH_MAX];
         ps1_hd_base(game_path,base,sizeof(base));
         n=add(out,n,max,base,NULL,NULL);
-    }''')
+    }
+    if (name[0]) n = add(out, n, max, COVER_DL_DIR, "/", name);''')
 # Verify a file is actually decodable, not merely present.
 s=rep(s,'                found=1;\n            }\n        }\n    free(cand);',
     '''                if(plat==PLAT_PS1 && !ps1_decodable_art(io,f)) {
@@ -65,6 +65,32 @@ static unsigned ps1_native_rank(unsigned w,unsigned h)
     if(w*100u<h*55u || h*100u<w*55u)return 0;
     return (w<h?w:h)*2049u + (w*h)/2048u;
 }
+/* Rank actual originals, not the GPU-sized decode. Preserve old art. */
+static unsigned ps1_existing_rank(const CoverIO *io,const CoverDlItem *it,
+                                   const char *id,uint8_t *buf)
+{
+    CoverCand c[4];
+    int n,k,e;
+    unsigned best=0;
+    if(!io->read_at || !io->is_file || !io->decode)return 0;
+    n=cover_candidates(PLAT_PS1,it->path,it->is_dir,id,NULL,c,4);
+    for(k=0;k<n;k++)for(e=0;e<SF_ARRAY_LEN(k_exts);e++){
+        char path[COVER_PATH_MAX+16];
+        unsigned w=0,h=0,q;
+        int nr;
+        snprintf(path,sizeof(path),"%s%s",c[k].base,k_exts[e]);
+        if(!io->is_file(io->ctx,path))continue;
+        nr=io->read_at(io->ctx,path,0,buf,COVER_DL_MAX_BYTES);
+        if(nr<=0 || !hd_dimensions(buf,(uint32_t)nr,&w,&h))continue;
+        q=ps1_native_rank(w,h);
+        if(q>best && ps1_decodable_art(io,path))best=q;
+    }
+    return best;
+}
+static int ps1_is_hd(unsigned rank)
+{
+    return rank>=ps1_native_rank(768,768);
+}
 static void ps1_drop_processed(const CoverIO *io,const CoverDlItem *it)
 {
     char stem[COVER_PATH_MAX],p[COVER_PATH_MAX+16];
@@ -76,11 +102,11 @@ static void ps1_drop_processed(const CoverIO *io,const CoverDlItem *it)
 /* 1 = published, 0 = all sources not found, -1 = network/decode/storage error.
    One download worker owns the staging names. No writes to ROMs or user art. */
 static int ps1_fetch_native(CoverDl *d,CoverDlItem *it,uint8_t *buf,
-                           char urls[][COVER_URL_MAX],int nu)
+                           char urls[][COVER_URL_MAX],int nu,unsigned existing)
 {
     const CoverIO *io=d->io;
     char base[COVER_PATH_MAX],best[COVER_PATH_MAX+24]="",dest[COVER_PATH_MAX+24]="";
-    unsigned bestq=0;
+    unsigned bestq=existing;
     int u,failed=0;
     if(!io->write_file || !io->decode || !io->mkdir || !io->remove ||
        !io->publish_iso_cover || !io->is_dir)return -1;
@@ -133,9 +159,10 @@ static int ps1_fetch_native(CoverDl *d,CoverDlItem *it,uint8_t *buf,
         log_printf("covers: ps1 NATIVE_CANDIDATE %ux%u %u bytes %s",w,h,(unsigned)len,url);
     }
     if(best[0]){
-        if(!d->cancel && io->is_file && io->is_file(io->ctx,dest) &&
-           !ps1_decodable_art(io,dest)) (void)io->remove(io->ctx,dest);
         if(!d->cancel && io->publish_iso_cover(io->ctx,best,dest)==0){
+            char alt[COVER_PATH_MAX+24];
+            snprintf(alt,sizeof(alt),"%s.%s",base,sf_ends_with_i(dest,".jpg")?"png":"jpg");
+            if(strcmp(alt,dest)) (void)io->remove(io->ctx,alt);
             ps1_drop_processed(io,it);
             log_printf("covers: ps1 VERIFIED_NATIVE_SAVED %s",dest);
             return 1;
@@ -146,12 +173,25 @@ static int ps1_fetch_native(CoverDl *d,CoverDlItem *it,uint8_t *buf,
 }
 '''
 s=rep(s,"void cover_dl_run(CoverDl *d)\n",worker+"\nvoid cover_dl_run(CoverDl *d)\n")
+s=rep(s,'        int ps1_title_url_index=-1,valid_serial=0,ps1_special=0;',
+    '        int ps1_title_url_index=-1,valid_serial=0,ps1_special=0;\n        unsigned ps1_old_quality=0;')
+s=rep(s,'''        if (cover_has_art(io,it->plat,it->path,it->is_dir,it->size,
+                          ps1_special?"":it->id)) {''',
+    '''        if(it->plat==PLAT_PS1)
+            ps1_old_quality=ps1_existing_rank(io,it,ps1_special?"":it->id,buf);
+        if ((it->plat==PLAT_PS1 ?
+              (ps1_is_hd(ps1_old_quality) ||
+               (ps1_old_quality && cover_name_is_custom(it->path) && !ps1_special)) :
+              cover_has_art(io,it->plat,it->path,it->is_dir,it->size,it->id))) {''')
 anchor="        for (u = 0; u < nu && !d->cancel &&"
 s=rep(s,anchor,'''        if(it->plat==PLAT_PS1){
-            int result=ps1_fetch_native(d,it,buf,urls,nu);
+            int result=ps1_fetch_native(d,it,buf,urls,nu,ps1_old_quality);
             if(result==1){
                 it->state=DL_GOT;d->n_got++;streak=0;
                 if(miss_path[0] && io->remove)io->remove(io->ctx,miss_path);
+            }else if(ps1_old_quality){
+                it->state=DL_HAVE;d->n_have++;
+                if(result<0)log_printf("covers: ps1 UPGRADE_RETRY %s",it->path);
             }else if(result<0){
                 it->state=DL_ERROR;d->n_error++;
                 log_printf("covers: ps1 NATIVE_DOWNLOAD_ERROR %s",it->path);
@@ -162,6 +202,21 @@ s=rep(s,anchor,'''        if(it->plat==PLAT_PS1){
         }
 '''+anchor)
 p.write_text(s)
+
+# Full resolution only inside the managed PS1 art namespace.
+p=Path("src/ps3/ps3_covers.c");t=p.read_text()
+t=rep(t,'    return decode_any(path, R_COVER_MAX_W, R_COVER_MAX_H, COVER_SRC_MAX_DIM, w, h, rgba);',
+    '''    if(strncmp(path,COVER_DL_DIR "/ps1_hd/",sizeof(COVER_DL_DIR "/ps1_hd/")-1)==0)
+        return decode_any(path,COVER_SRC_MAX_DIM,COVER_SRC_MAX_DIM,COVER_SRC_MAX_DIM,w,h,rgba);
+    return decode_any(path, R_COVER_MAX_W, R_COVER_MAX_H, COVER_SRC_MAX_DIM, w, h, rgba);''')
+p.write_text(t)
+# Keep old custom file intact; use new built-in PS1 case first.
+p=Path("src/ps3/ps3_tabimg.c");t=p.read_text()
+a=t.index("static int load_case(int plat")
+b=t.index("static void load_case_images",a)
+t=t[:a]+rep(t[a:b],'    if (ps3_fs_exists(path)) {\n        ps3_decode_lock();',
+        '    if (plat != PLAT_PS1 && ps3_fs_exists(path)) {\n        ps3_decode_lock();')+t[b:]
+p.write_text(t)
 
 # Original frontal 275x250 texture, retain every alpha value, hinge,
 # window and outer silhouette. Change ONLY PS1's RGB material detail.
@@ -203,7 +258,7 @@ p.write_text(t)
 
 # Compiled host test of the actual new ranking function, not a duplicate.
 start=s.index("static unsigned ps1_native_rank(")
-end=s.index("static void ps1_drop_processed",start)
+end=s.index("/* Rank actual originals",start)
 with tempfile.TemporaryDirectory() as d:
     f=Path(d)/"test.c";exe=Path(d)/"test"
     f.write_text("#include <assert.h>\n#define COVER_SRC_MAX_DIM 2048\n"+s[start:end]+'''
@@ -222,7 +277,7 @@ int main(void){
 ''')
     subprocess.run(["cc","-std=c99","-Wall","-Wextra","-Werror","-fsanitize=undefined",str(f),"-o",str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
-assert s.count("ps1_fetch_native(d,it,buf,urls,nu)")==1
+assert s.count("ps1_fetch_native(d,it,buf,urls,nu,ps1_old_quality)")==1
 assert s.count("plat==PLAT_PS1 && !ps1_decodable_art(io,f)")==1
 assert s.count("ps1_drop_processed(io,it)")==1
 print("PASS PS1 native ranking (9 cases), isolated dispatch, decode gate, cache reset, original frontal alpha and geometry, PNG round trip")
