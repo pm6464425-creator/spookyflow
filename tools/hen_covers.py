@@ -643,3 +643,16 @@ sub('int decode_rc=L->io.decode?', '''int decode_rc=(j->plat>=PLAT_PS1 && j->pla
                         ? L->io.decode_game(L->io.ctx,f,tw,th,&w,&h,&rgba)
                         : L->io.decode?''')
 save()
+
+# Game covers: keep the separable filter and absolute dither coordinates.
+# Limit the intermediate RGB plane to 32 columns (768 KiB at 2048 rows).
+edit('src/core/coverart.c')
+sub('    tmp = (float *)malloc((size_t)nrows * (size_t)tw * 3u * sizeof(float));','''    int stripe = (!cinema_fill && tw > 32) ? 32 : tw;
+    tmp = (float *)malloc((size_t)nrows * (size_t)stripe * 3u * sizeof(float));''')
+sub('    /* horizontal pass: composite over the backdrop, filter to tw columns */', '''    for (int left=0; left<tw; left+=stripe) {
+    const int right=left+stripe<tw ? left+stripe : tw;
+    /* Filter a strip, keeping all source rows and full image coordinates. */''')
+sub('for (x = 0; x < tw; x++) {','for (x = left; x < right; x++) {',2)
+sub(' * (size_t)tw + (size_t)x) * 3u;', ' * (size_t)stripe + (size_t)(x-left)) * 3u;',2)
+sub('    free(tmp);\n}\n\n/* Original image fitting','    }\n    free(tmp);\n}\n\n/* Original image fitting')
+save()
