@@ -107,14 +107,15 @@ jobs:
           path: ps3dev
           key: mi-ps3-ps3dev-v1
       - name: Toolchain and compiler
+        timeout-minutes: 6
         shell: bash
         run: |
           set -euo pipefail
-          if [ "${{ steps.cache-ps3dev.outputs.cache-hit }}" != 'true' ]; then curl -fSL "$TOOLCHAIN_URL" | tar xz -C ./; fi
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq python2.7 || true
-          sudo apt-get install -y -qq python2 || true
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nvidia-cg-toolkit
+          if [ "${{ steps.cache-ps3dev.outputs.cache-hit }}" != 'true' ]; then curl --retry 2 --connect-timeout 10 --max-time 90 -fSL "$TOOLCHAIN_URL" | tar xz -C ./; fi
+          sudo timeout 75 apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=12 -o Acquire::http::Timeout=12 update -qq || echo "Using runner package metadata"
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=15 -o Acquire::http::Timeout=15 install -y -qq python2.7 || true
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=15 -o Acquire::http::Timeout=15 install -y -qq python2 || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=15 -o Acquire::http::Timeout=15 install -y -qq nvidia-cg-toolkit
           command -v cgc
           test -f ps3dev/bin/pkg.py
           if [ ! -f ps3dev/ppu/include/sysutil/sysutil.h ]; then curl -fSL https://raw.githubusercontent.com/ps3dev/PSL1GHT/master/ppu/include/sysutil/sysutil.h -o ps3dev/ppu/include/sysutil/sysutil.h; fi
