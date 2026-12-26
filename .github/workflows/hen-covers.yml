@@ -127,11 +127,21 @@ jobs:
           if test -f tools/hen_covers.py; then python3 tools/hen_covers.py; fi
           sed '/^# --- Blu-ray ISO sector plugin/,$d' ci/build_ps3.sh > ci/hen_deps.sh
           bash ci/hen_deps.sh
+          sed -n '/^say "Bundling official pSNES/,/^test -s src\/ps3\/sf_psnes_filelist.h/p' ci/build_ps3.sh | (say(){ echo "$*"; }; set -eo pipefail; source /dev/stdin)
+          python3 - <<'PY'
+          from pathlib import Path
+          h='d77c24b182acd8bb1dc2771fc562b13b0f85811fbe5bc59fed52c831da29b720'
+          Path('src/ps3/sf_ps1_engine_hash.h').write_text(
+              '#define SF_PS1_ENGINE_SIZE 903456ULL\n#define SF_PS1_ENGINE_SELF_SHA256 "'+h+'"\n'
+              'static const unsigned char k_sf_ps1_engine_hash[32]={'+','.join(map(str,bytes.fromhex(h)))+'};\n')
+          PY
+          rm -r pkgfiles/USRDIR/SNESENGINE
           export PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin:$PATH"
           make pkg SF_TLS=1
           mkdir output
           cp spookyflow.pkg output/launcher-only.pkg
           cp ps3dev/bin/pkg.py output/
+          cp pkgfiles/USRDIR/EBOOT.BIN output/ || true
           sha256sum output/*
       - uses: actions/upload-artifact@v4
         with:
