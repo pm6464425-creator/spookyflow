@@ -1,0 +1,140 @@
+name: MI PS3 HEN covers validation
+on:
+  push:
+    branches: [fix/mi-ps3-hen-covers-20261226]
+    paths: ['.github/workflows/hen-covers.yml', 'tools/hen_covers.py']
+permissions:
+  contents: read
+jobs:
+  validate:
+    timeout-minutes: 25
+    runs-on: ubuntu-22.04
+    env:
+      TOOLCHAIN_URL: https://github.com/bucanero/ps3toolchain/releases/download/ubuntu-latest-fad3b5fb/ps3dev-ubuntu-latest-2020-08-31.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Integrate deletion on V15.78 without downgrading latest PS2, NTFS or Arcade code
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin fix/v15-74-arcade-crc-detection-33-clones feature/mi-ps3-eliminar-seguro feature/mi-ps3-parche-eliminar-solo-eboot fix/v15-78-arcade-fast-covers-keepalive
+          old=origin/fix/v15-74-arcade-crc-detection-33-clones
+          new=origin/fix/v15-78-arcade-fast-covers-keepalive
+          del=origin/feature/mi-ps3-eliminar-seguro
+          git diff --exit-code "$old" "$new" -- src/core/app.c src/core/app.h src/core/menu.c src/core/menu.h src/core/ui.c
+          sha256sum src/core/scanner.c src/core/library.c src/core/coverart.c src/core/cover_cache.c src/ps3/ps3_fs.c src/ps3/ps3_webman.c src/ps3/sf_ps2_hen.c src/ps3/sf_cobra_mount.c > /tmp/protected
+          git diff --binary "$old" "$del" -- src/core/app.c src/core/app.h src/core/menu.c src/core/menu.h src/core/ui.c src/core/sf_delete_policy.c src/core/sf_delete_policy.h src/ps3/sf_delete_game.c src/ps3/sf_delete_game.h tests/test_mi_ps3_delete_policy.c tests/test_mi_ps3_delete_backend.c tests/mi_ps3_fs_stub/sys/file.h > /tmp/delete.patch
+          test -s /tmp/delete.patch
+          git apply --check /tmp/delete.patch
+          git apply /tmp/delete.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/ps3/main.c');s=p.read_text()
+          a='#include "ps3_platform.h"';b='    host.remove_file = ps3_fs_remove_file;'
+          assert s.count(a)==1 and s.count(b)==1
+          p.write_text(s.replace(a,a+'\n#include "sf_delete_game.h"').replace(b,b+'\n    host.delete_game = sf_delete_game;'))
+          p=Path('Makefile');s=p.read_text()
+          assert s.count('TITLE     := MIS JUEGOS PS3 PS2 PS1')==1
+          p.write_text(s.replace('TITLE     := MIS JUEGOS PS3 PS2 PS1','TITLE     := MI PS3'))
+          p=Path('sfo.xml');s=p.read_text()
+          assert s.count('MIS JUEGOS PS3 PS2 PS1')==1
+          p.write_text(s.replace('MIS JUEGOS PS3 PS2 PS1','MI PS3'))
+          p=Path('tests/verify_compiled_pkg.py');s=p.read_text()
+          old='EXPECTED_TITLE = "MIS JUEGOS PS3 PS2 PS1"';new='EXPECTED_TITLE = "MI PS3"'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          sha256sum -c /tmp/protected
+      - name: Support native NTFS BDISO user movie removal with strict path validation
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("src/ps3/main.c");s=p.read_text()
+          include='#include "sf_delete_game.h"'
+          assert s.count(include)==1
+          s=s.replace(include,include+'\n#include "sf_delete_policy.h"\n#include <ntfs.h>')
+          call='    host.delete_game = sf_delete_game;'
+          assert s.count(call)==1
+          s=s.replace(call,'    host.delete_game = sf_delete_game_with_ntfs;')
+          main='int main(int argc, const char *argv[])'
+          assert s.count(main)==1
+          wrapper=r"""
+          /* Only a BDISO movie that LV2 cannot stat is eligible for native NTFS.
+           * Never follow a webMAN pointer and never delete a root or cover. */
+          static int sf_delete_game_with_ntfs(int platform,const char *path,int is_dir)
+          {
+              sysFSStat st;
+              char native[512];
+              const char *leaf;
+              size_t n;
+              int rc;
+              if(platform!=PLAT_BDISO || is_dir || !path || sysFsStat(path,&st)==0)
+                  return sf_delete_game(platform,path,is_dir);
+              if(sf_delete_path_allowed(platform,path,0)!=SF_DEL_OK ||
+                 strncmp(path,"/dev_usb00",10)!=0 ||
+                 path[10]<'0' || path[10]>'7' ||
+                 strncmp(path+11,"/BDISO/",7)!=0) return -2;
+              leaf=path+18;
+              n=strlen(leaf);
+              if(n<5 || strchr(leaf,'/') || !sf_ends_with_i(leaf,".iso"))
+                  return -2;  /* no paths under COVERS; split NTFS images unsafe */
+              if(!sf_bdntfs_is_file(path) ||
+                 !sf_bdntfs_path(path,native,sizeof(native))) return -2;
+              rc=ps3ntfs_unlink(native);
+              if(rc==0 && sf_bdntfs_is_file(path)) rc=-1;
+              log_printf("delete: BDISO native NTFS rc=%d path=%s",rc,path);
+              return rc==0?0:-1;
+          }
+
+          """
+          s=s.replace(main,wrapper+main)
+          p.write_text(s)
+          assert s.count('ps3ntfs_unlink(native)')==1
+          assert s.count('sf_bdntfs_path(path,native,sizeof(native))')==1
+          PY
+      - name: Apply safety hardening (selected disc, parent dependency and partial failure)
+        run: |
+          set -euo pipefail
+          python3 tools/mi_ps3_v1579_patch.py
+          python3 -m py_compile tools/mi_ps3_v1579_patch.py
+      - name: Cache PS3 toolchain
+        uses: actions/cache@v4
+        id: cache-ps3dev
+        with:
+          path: ps3dev
+          key: mi-ps3-ps3dev-v1
+      - name: Toolchain and compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.cache-ps3dev.outputs.cache-hit }}" != 'true' ]; then curl -fSL "$TOOLCHAIN_URL" | tar xz -C ./; fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python2.7 || true
+          sudo apt-get install -y -qq python2 || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nvidia-cg-toolkit
+          command -v cgc
+          test -f ps3dev/bin/pkg.py
+          if [ ! -f ps3dev/ppu/include/sysutil/sysutil.h ]; then curl -fSL https://raw.githubusercontent.com/ps3dev/PSL1GHT/master/ppu/include/sysutil/sysutil.h -o ps3dev/ppu/include/sysutil/sysutil.h; fi
+      - name: Compile HEN launcher with existing engine interfaces
+        env:
+          PS3DEV: ${{ github.workspace }}/ps3dev
+          PSL1GHT: ${{ github.workspace }}/ps3dev
+        run: |
+          set -euo pipefail
+          if test -f tools/hen_covers.py; then python3 tools/hen_covers.py; fi
+          sed '/^# --- Blu-ray ISO sector plugin/,$d' ci/build_ps3.sh > ci/hen_deps.sh
+          bash ci/hen_deps.sh
+          export PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin:$PATH"
+          make pkg SF_TLS=1
+          mkdir output
+          cp spookyflow.pkg output/launcher-only.pkg
+          cp ps3dev/bin/pkg.py output/
+          sha256sum output/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hen-build
+          path: output/
+          retention-days: 3
