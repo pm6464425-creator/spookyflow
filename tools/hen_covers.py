@@ -12,7 +12,7 @@ def save():
     file.write_text(s)
 
 edit('sfo.xml')
-sub('01.10','01.16',2)
+sub('01.10','01.17',2)
 save()
 edit('src/ps3/ps3_fs.c')
 sub('    sysFsMkdir(SF_DATA_DIR, 0777);','''    sysFsMkdir(SF_DATA_DIR, 0777);
@@ -146,9 +146,9 @@ static int hen_dimensions(const uint8_t *b,uint32_t n,int png,unsigned *w,unsign
 }
 static void hen_report(const CoverIO *io,const CoverDl *d,int last,int hd,int writes){
     char t[400];
-    int n=snprintf(t,sizeof t,"MI PS3 HEN 01.16\nTotal=%d\nProcesados=%d\nNuevas=%d\nExistentes=%d\nSinID=%d\nNoEncontradas=%d\nErrores=%d\nUltimoHTTPJuegos=%d\nJuegos1080oMas=%d\nFallosEscrituraJuegos=%d\n",d->n,d->pos,d->n_got,d->n_have,d->n_noid,d->n_missing,d->n_error,last,hd,writes);
+    int n=snprintf(t,sizeof t,"MI PS3 HEN 01.17\nTotal=%d\nProcesados=%d\nNuevas=%d\nExistentes=%d\nSinID=%d\nNoEncontradas=%d\nErrores=%d\nUltimoHTTPJuegos=%d\nJuegos1080oMas=%d\nFallosEscrituraJuegos=%d\n",d->n,d->pos,d->n_got,d->n_have,d->n_noid,d->n_missing,d->n_error,last,hd,writes);
     if(io->write_file && n>0 && n<(int)sizeof t)
-        io->write_file(io->ctx,COVER_DL_DIR "/estado_116.txt",t,n,"",0);
+        io->write_file(io->ctx,COVER_DL_DIR "/estado_117.txt",t,n,"",0);
 }
 ''' +s[a:]
 sub('    int i, streak = 0, logged_tls = 0, odd = 0;', '''    int i, streak = 0, logged_tls = 0, odd = 0;
@@ -290,4 +290,146 @@ sub('                if ((st == 301', '''                if(sony && !startup_ret
                         st=d->http(d->http_ctx,url,buf,COVER_DL_MAX_BYTES,&len,loc,sizeof loc);}
                 }
                 if ((st == 301''')
+save()
+# V1.17: preserve all original files. Separate paths per quality tier and platform.
+edit('src/ps3/render_tiny3d.c')
+sub('int ps3_render_init_covers(void)', '''static u32 cover_stride=R_COVER_SLOT_BYTES;
+int sf_hd_slots(void){return cover_stride>R_COVER_SLOT_BYTES;}
+int ps3_render_init_covers(void)''')
+sub('    u8 *mem = (u8 *)tiny3d_AllocTexture((u32)R_COVER_SLOTS * (u32)R_COVER_SLOT_BYTES);','''    cover_stride=576u*672u*2u;
+    u8 *mem=(u8 *)tiny3d_AllocTexture(R_COVER_SLOTS*cover_stride);
+    if(!mem){
+        cover_stride=R_COVER_SLOT_BYTES;
+        mem=(u8 *)tiny3d_AllocTexture(R_COVER_SLOTS*cover_stride);
+    }''')
+sub('(size_t)i * R_COVER_SLOT_BYTES','(size_t)i * cover_stride')
+sub('memset(g_cover_mem[i], 0, R_COVER_SLOT_BYTES)','memset(g_cover_mem[i], 0, cover_stride)')
+sub('w * h * 2 > R_COVER_SLOT_BYTES','w * h * 2 > cover_stride')
+save()
+edit('src/core/cover_cache.c')
+sub('cc->slot[i].state != CC_FAILED && tab != PLAT_BDISO','''cc->slot[i].state != CC_FAILED && tab != PLAT_BDISO &&
+        !(tab>=PLAT_PS1 && tab<=PLAT_PS3 && cc->slot[i].state==CC_READY)''')
+save()
+edit('src/core/coverart.c')
+sub('    return (uint8_t)(plat==PLAT_PS1 ? 7 :','    if(plat>=PLAT_PS1 && plat<=PLAT_PS3)return 9;\n    return (uint8_t)(plat==PLAT_PS1 ? 7 :')
+sub('void cover_tex_size(int plat, int *w, int *h)\n{','''extern int sf_hd_slots(void) __attribute__((weak));
+static int large_slots(void){return sf_hd_slots && sf_hd_slots();}
+void cover_tex_size(int plat, int *w, int *h)
+{
+    if(plat>=PLAT_PS1 && plat<=PLAT_PS3 && large_slots()){
+        *w=plat==PLAT_PS2?480:576;*h=plat==PLAT_PS1?576:672;
+        return;
+    }''')
+sub('malloc(R_COVER_SLOT_BYTES)','malloc(large_slots()?576u*672u*2u:R_COVER_SLOT_BYTES)')
+sub('int cover_candidates(int plat,',r'''static void quality_base(int plat,const char *path,int full,char *out,size_t cap){
+    char stem[COVER_PATH_MAX];
+    cover_cache_stem(COVER_DL_DIR,plat,path,0,stem,sizeof stem);
+    snprintf(out,cap,"%s/%s/%s_%s",COVER_DL_DIR,full?"FHD":"HD",
+             k_plat_dir[plat],strrchr(stem,'/')+1);
+}
+int cover_candidates(int plat,''')
+sub('    if (name[0]) n = add(out, n, max, COVER_DL_DIR, "/", name);','''    if(plat>=PLAT_PS1 && plat<=PLAT_PS3){
+        if(n<max)quality_base(plat,game_path,1,out[n++].base,COVER_PATH_MAX);
+        if(n<max)quality_base(plat,game_path,0,out[n++].base,COVER_PATH_MAX);
+    }
+    if (name[0]) n = add(out, n, max, COVER_DL_DIR, "/", name);''')
+sub('    if (io->mkdir) io->mkdir(io->ctx, COVER_DL_DIR);','''    if(io->mkdir){
+        io->mkdir(io->ctx,COVER_DL_DIR);
+        io->mkdir(io->ctx,COVER_DL_DIR "/FHD");
+        io->mkdir(io->ctx,COVER_DL_DIR "/HD");
+    }''')
+sub('static int hen_dimensions(const uint8_t *b,uint32_t n,int png,unsigned *w,unsigned *h){',
+    'static int hen_header(const uint8_t *b,uint32_t n,int png,unsigned *w,unsigned *h,int complete){')
+sub('||memcmp(b+n-8,"IEND",4)','||(complete && memcmp(b+n-8,"IEND",4))')
+sub('if(b[n-2]!=255 || b[n-1]!=217)','if(complete && (b[n-2]!=255 || b[n-1]!=217))')
+sub('static void hen_report(',r'''static int hen_dimensions(const uint8_t *b,uint32_t n,int png,unsigned *w,unsigned *h){
+    return hen_header(b,n,png,w,h,1);
+}
+static unsigned quality(int plat,unsigned w,unsigned h){
+    if(h<720 || w<480 || w*10<h*6 || w*10>h*12)return 0;
+    if(plat==PLAT_PS1 && w*10<h*8)return 0;
+    unsigned full=h>=1080 && w>=(plat==PLAT_PS1?960u:plat==PLAT_PS2?700u:780u);
+    return full*10000000u+w*h;
+}
+static unsigned local_quality(const CoverIO *io,CoverDlItem *it,uint8_t *buf){
+    CoverCand c[6]; char file[COVER_PATH_MAX+16]; int png=0;
+    unsigned w,h,best=0;
+    if(!io->read_at || !io->is_file)return 20000000u;
+    int n=cover_candidates(it->plat,it->path,it->is_dir,it->id,NULL,c,6);
+    for(int j=0;j<n;j++)for(int e=0;e<SF_ARRAY_LEN(k_exts);e++){
+        snprintf(file,sizeof file,"%s%s",c[j].base,k_exts[e]);
+        if(!io->is_file(io->ctx,file))continue;
+        int len=io->read_at(io->ctx,file,0,buf,65536);
+        if(len<64 || !is_image(buf,len,&png) || !hen_header(buf,len,png,&w,&h,0))continue;
+        unsigned q=quality(it->plat,w,h);
+        if(q>best)best=q;
+        if(best>=10000000u)return best;
+    }
+    return best;
+}
+static void hen_report(''')
+sub('        int title_mirror=-1;', '''        int title_mirror=-1,had_old=0,best_png=0;
+        unsigned previous=0,best_q=0,best_len=0;
+        uint8_t *best_data=NULL;''')
+sub('        if (cover_has_art(io,it->plat,it->path,it->is_dir,it->size,\n                          ps1_special?"":it->id)) {','''        had_old=cover_has_art(io,it->plat,it->path,it->is_dir,it->size,ps1_special?"":it->id);
+        if(sony && had_old)previous=local_quality(io,it,buf);
+        if (had_old && (!sony || previous>=10000000u || (cover_name_is_custom(it->path) && !ps1_special))) {''')
+sub('                if(it->plat==PLAT_ARCADE) {\n                    uint8_t *jpeg=NULL;', '''                if(sony){
+                    unsigned q=quality(it->plat,iw,ih);
+                    if(q<=previous || q<=best_q)continue;
+                    if(q>=10000000u){
+                        free(best_data);best_data=NULL;
+                        best_png=png;best_q=q;best_len=len;
+                        break;
+                    }
+                    uint8_t *tmp=realloc(best_data,len);
+                    if(tmp){
+                        best_data=tmp;memcpy(best_data,buf,len);
+                        best_png=png;best_q=q;best_len=len;
+                    }
+                    continue;
+                }
+                if(it->plat==PLAT_ARCADE) {
+                    uint8_t *jpeg=NULL;''')
+sub('        if (got) {\n            it->state = DL_GOT;',r'''        if(sony && best_q && !d->cancel){
+            char base[COVER_PATH_MAX],dest[COVER_PATH_MAX+8];
+            quality_base(it->plat,it->path,best_q>=10000000u,base,sizeof base);
+            snprintf(dest,sizeof dest,"%s.%s",base,best_png?"png":"jpg");
+            if(io->write_file && !io->write_file(io->ctx,dest,best_data?best_data:buf,best_len,"",0)){
+                got=1;
+                if(best_q>=10000000u)hd++;
+                if(io->cache_dir && io->remove){
+                    cover_cache_stem(io->cache_dir,it->plat,it->path,it->size,base,sizeof base);
+                    snprintf(dest,sizeof dest,"%s.cvr",base);
+                    io->remove(io->ctx,dest);
+                }
+            }else{writes++;writeerr=1;}
+        }
+        free(best_data);
+        if(sony && had_old && !got && !writeerr && !neterr){
+            it->state=DL_HAVE;d->n_have++;goto next;
+        }
+        if (got) {
+            it->state = DL_GOT;''')
+save()
+# HD downloads from a completed sweep can be checked again manually.
+# Legacy originals are never removed, including user-provided images.
+sub('static unsigned local_quality(const CoverIO *io,CoverDlItem *it,uint8_t *buf)', 'static unsigned local_quality(const CoverIO *io,CoverDlItem *it,uint8_t *buf,int automatic)')
+sub('        if(q>best)best=q;', '''        if(j==1 && q && automatic)return 20000000u;
+        if(q>best)best=q;''')
+sub('previous=local_quality(io,it,buf);','previous=local_quality(io,it,buf,d->auto_mode);')
+sub('        if(sony && best_q && !d->cancel){','''        if(sony && best_q && !d->cancel){''')
+# Avoid returning a stale processed image when an upgrade races the image worker.
+sub('        snprintf(f, sizeof(f), "%s.cvr", stem);\n        if(j->plat==PLAT_SNES)', '''        if(j->plat>=PLAT_PS1 && j->plat<=PLAT_PS3 && L->io.is_file){
+            char hb[COVER_PATH_MAX];
+            for(int full=1;full>=0;full--){
+                quality_base(j->plat,j->path,full,hb,sizeof hb);
+                snprintf(f,sizeof f,"%s.jpg",hb);
+                int exists=L->io.is_file(L->io.ctx,f);
+                if(!exists){snprintf(f,sizeof f,"%s.png",hb);exists=L->io.is_file(L->io.ctx,f);}
+                if(exists){sf_strlcat(stem,full?"_fhd":"_hd",sizeof stem);break;}
+            }
+        }
+        snprintf(f, sizeof(f), "%s.cvr", stem);
+        if(j->plat==PLAT_SNES)''')
 save()
