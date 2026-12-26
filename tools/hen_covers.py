@@ -12,7 +12,7 @@ def save():
     file.write_text(s)
 
 edit('sfo.xml')
-sub('01.10','01.17',2)
+sub('01.10','01.18',2)
 save()
 edit('src/ps3/ps3_fs.c')
 sub('    sysFsMkdir(SF_DATA_DIR, 0777);','''    sysFsMkdir(SF_DATA_DIR, 0777);
@@ -146,9 +146,9 @@ static int hen_dimensions(const uint8_t *b,uint32_t n,int png,unsigned *w,unsign
 }
 static void hen_report(const CoverIO *io,const CoverDl *d,int last,int hd,int writes){
     char t[400];
-    int n=snprintf(t,sizeof t,"MI PS3 HEN 01.17\nTotal=%d\nProcesados=%d\nNuevas=%d\nExistentes=%d\nSinID=%d\nNoEncontradas=%d\nErrores=%d\nUltimoHTTPJuegos=%d\nJuegos1080oMas=%d\nFallosEscrituraJuegos=%d\n",d->n,d->pos,d->n_got,d->n_have,d->n_noid,d->n_missing,d->n_error,last,hd,writes);
+    int n=snprintf(t,sizeof t,"MI PS3 HEN 01.18\nTotal=%d\nProcesados=%d\nNuevas=%d\nExistentes=%d\nSinID=%d\nNoEncontradas=%d\nErrores=%d\nUltimoHTTPJuegos=%d\nJuegos1080oMas=%d\nFallosEscrituraJuegos=%d\n",d->n,d->pos,d->n_got,d->n_have,d->n_noid,d->n_missing,d->n_error,last,hd,writes);
     if(io->write_file && n>0 && n<(int)sizeof t)
-        io->write_file(io->ctx,COVER_DL_DIR "/estado_117.txt",t,n,"",0);
+        io->write_file(io->ctx,COVER_DL_DIR "/estado_118.txt",t,n,"",0);
 }
 ''' +s[a:]
 sub('    int i, streak = 0, logged_tls = 0, odd = 0;', '''    int i, streak = 0, logged_tls = 0, odd = 0;
@@ -432,4 +432,185 @@ sub('        snprintf(f, sizeof(f), "%s.cvr", stem);\n        if(j->plat==PLAT_S
         }
         snprintf(f, sizeof(f), "%s.cvr", stem);
         if(j->plat==PLAT_SNES)''')
+save()
+# 1.18: never treat an HD file as a completed FHD download.
+edit('src/core/coverart.c')
+sub('        if(j==1 && q && automatic)return 20000000u;', '        (void)automatic;')
+sub('if(!io->read_at || !io->is_file)return 20000000u;', 'if(!io->read_at || !io->is_file)return 0;')
+sub('plat<=PLAT_PS3)return 9;', 'plat<=PLAT_PS3)return 10;')
+sub('    if (!valid_serial && it->plat!=PLAT_PS1 && it->plat!=PLAT_PS2 && it->plat!=PLAT_SNES && it->plat!=PLAT_ARCADE) {','    if (!valid_serial && !sony && it->plat!=PLAT_SNES && it->plat!=PLAT_ARCADE) {')
+sub('static void hen_report(',r'''
+#define FRONT_INDEX "/dev_hdd0/game/SPKF00001/USRDIR/fronts.tsv"
+#define FRONT_LIMIT (3u*1024u*1024u)
+typedef struct {char *data; char **rows; int n;} FrontIndex;
+static void fronts_open(FrontIndex *a,const CoverIO *io){
+    if(!io->read_at || !io->is_file || !io->is_file(io->ctx,FRONT_INDEX))return;
+    char *data=malloc(FRONT_LIMIT+1);
+    if(!data)return;
+    int n=io->read_at(io->ctx,FRONT_INDEX,0,data,FRONT_LIMIT);
+    if(n<=0 || n>=(int)FRONT_LIMIT || data[n-1]!='\n'){free(data);return;}
+    data[n]=0;
+    int lines=0;
+    for(int i=0;i<n;i++)if(data[i]=='\n')lines++;
+    if(lines>90000 || !lines){free(data);return;}
+    char **rows=malloc(sizeof(*rows)*lines);
+    if(!rows){free(data);return;}
+    int count=0;char *r=data;
+    for(int i=0;i<n;i++)if(data[i]=='\n'){
+        data[i]=0;
+        if(strchr(r,'\t'))rows[count++]=r;
+        r=data+i+1;
+    }
+    a->data=data;a->rows=rows;a->n=count;
+}
+static const char *front_find(const FrontIndex *a,const char *key){
+    int lo=0,hi=a->n;size_t n=strlen(key);
+    while(lo<hi){
+        int mid=lo+(hi-lo)/2;
+        const char *row=a->rows[mid];
+        int c=strncmp(row,key,n);
+        if(!c && row[n]=='\t')return row+n+1;
+        if(c<0)lo=mid+1;else hi=mid;
+    }
+    return NULL;
+}
+static int front_urls(const FrontIndex *a,const CoverDlItem *it,char (*urls)[COVER_URL_MAX],int count){
+    char key[160],title[COVER_PATH_MAX];const char *p=NULL;
+    if(!a->n)return count;
+    if(it->plat==PLAT_PS3 && it->id[0]){
+        snprintf(key,sizeof key,"I:%s",it->id);p=front_find(a,key);
+    }
+    if(!p){
+        const char *leaf=strrchr(it->path,'/');
+        sf_strlcpy(title,leaf?leaf+1:it->path,sizeof title);
+        while(strip_one_ext(title)){}
+        char *br=strchr(title,'[');if(br)*br=0;
+        const char *regions[]={" (USA)"," (Europe)"," (Japan)"," (Spain)"," (World)"};
+        for(int i=0;i<SF_ARRAY_LEN(regions);i++){
+            char *pos=strstr(title,regions[i]);if(pos)*pos=0;
+        }
+        int k=snprintf(key,sizeof key,"T:%d",it->plat+1);
+        for(int i=0;title[i];i++){
+            if(k>=(int)sizeof(key)-1)return count;
+            if(sf_isalpha(title[i]))key[k++]=(char)(sf_toupper(title[i])+32);
+            else if(sf_isdigit(title[i]))key[k++]=title[i];
+        }
+        key[k]=0;if(k>3)p=front_find(a,key);
+    }
+    int inserted=0;
+    while(p && *p && inserted<2){
+        size_t n=strcspn(p,"\t");
+        if(n>4 && n<=180 && strspn(p,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./%-")>=n && !strstr(p,"..")){
+            int at=inserted;
+            memmove(urls+at+1,urls+at,(count-at)*sizeof(*urls));
+            snprintf(urls[at],COVER_URL_MAX,"https://images.launchbox-app.com/%.*s",(int)n,p);
+            inserted++;count++;
+        }
+        p+=n;if(*p)p++;
+    }
+    return count;
+}
+static void hen_report(''')
+sub('malloc((size_t)COVER_DL_URLS * COVER_URL_MAX)','malloc((size_t)(COVER_DL_URLS+2) * COVER_URL_MAX)')
+sub('    hen_report(io,d,0,0,0);',r'''    hen_report(io,d,0,0,0);
+    FrontIndex fronts={0};
+    for(int x=0;x<d->n;x++)if(d->item[x].plat>=PLAT_PS1 && d->item[x].plat<=PLAT_PS3){fronts_open(&fronts,io);break;}
+    size_t detail_cap=128u*1024u,used=0;
+    char *details=malloc(detail_cap);
+    if(details)used=snprintf(details,detail_cap,"MI PS3 HEN 1.18 | indice=%d | automatico=%d\nJuego | ID | local | solicitudes | ultimo HTTP | maxima altura recibida | guardada | estado\n",fronts.n,d->auto_mode);''')
+sub('        int title_mirror=-1,had_old=0,best_png=0;', '''        int title_mirror=-1,had_old=0,best_png=0;
+        int tries=0,http=0;unsigned maxh=0,saved_h=0;''')
+sub('        if(nu<=0) {','''        if(sony && !ps1_special)nu=front_urls(&fronts,it,urls,nu);
+        if(nu<=0) {''')
+sub('                last_http=st;','                tries++;http=last_http=st;')
+sub('                    unsigned q=quality(it->plat,iw,ih);','''                    if(ih>maxh)maxh=ih;
+                    unsigned q=quality(it->plat,iw,ih);''')
+sub('best_png=png;best_q=q;best_len=len;', 'best_png=png;best_q=q;best_len=len;saved_h=ih;',2)
+sub('                    snprintf(dest,sizeof dest,"%s.cvr",base);\n                    io->remove(io->ctx,dest);',r'''                    snprintf(dest,sizeof dest,"%s.cvr",base);
+                    io->remove(io->ctx,dest);
+                    snprintf(dest,sizeof dest,"%s_%s.cvr",base,best_q>=10000000u?"fhd":"hd");
+                    io->remove(io->ctx,dest);''')
+sub('    next:\n        __sync_synchronize();',r'''    next:
+        if(sony && details && used+360<detail_cap){
+            const char *name=strrchr(it->path,'/');
+            const char *state=got?"ACTUALIZADA":writeerr?"ERROR_ESCRITURA":
+                previous>=10000000u?"YA_1080":it->state==DL_NOID?"SIN_ID_O_COINCIDENCIA":
+                neterr?"ERROR_RED":tries?"SIN_MEJORA":"OMITIDA";
+            int z=snprintf(details+used,detail_cap-used,"%.130s | %.15s | %s | %d | %d | %u | %u | %s\n",
+                name?name+1:it->path,it->id,!had_old?"sin foto":previous>=10000000u?"1080+":previous?"HD":"baja/ilegible",
+                tries,http,maxh,got?saved_h:0,state);
+            if(z>0 && (size_t)z<detail_cap-used)used+=z;
+            if((i<3 || i%64==0) && io->write_file)io->write_file(io->ctx,COVER_DL_DIR "/detalle_118.txt",details,used,"",0);
+        }
+        __sync_synchronize();''')
+sub('    arcade_boxart_index_free(&arcade_boxart);',r'''    if(details && io->write_file)io->write_file(io->ctx,COVER_DL_DIR "/detalle_118.txt",details,used,"",0);
+    free(details);free(fronts.rows);free(fronts.data);
+    arcade_boxart_index_free(&arcade_boxart);''')
+save()
+# Recheck local files on every start. Never request another network image for
+# an intact FHD front. A failed upgrade is different from a network outage.
+edit('src/core/coverart.c')
+sub('#include <math.h>','#include <math.h>\n#include <time.h>')
+sub('static unsigned local_quality(const CoverIO *io,CoverDlItem *it,uint8_t *buf,int automatic){',
+    'static unsigned local_quality(const CoverIO *io,CoverDlItem *it,uint8_t *buf,int automatic,char *preferred,unsigned *actual){')
+sub('        int len=io->read_at(io->ctx,file,0,buf,65536);\n        if(len<64 || !is_image(buf,len,&png) || !hen_header(buf,len,png,&w,&h,0))continue;', '''        int len=io->read_at(io->ctx,file,0,buf,COVER_DL_MAX_BYTES);
+        if(len<64 || !is_image(buf,len,&png) || !hen_dimensions(buf,len,png,&w,&h))continue;''')
+sub('        if(q>best)best=q;', '''        if(q>best || (!best && !preferred[0])){
+            best=q;*actual=h;sf_strlcpy(preferred,file,COVER_PATH_MAX+16);
+        }''')
+sub('        if(best>=10000000u)return best;', '        if(best>=10000000u)return best;')
+sub('static int load_job(','''static unsigned local_quality(const CoverIO*,CoverDlItem*,uint8_t*,int,char*,unsigned*);
+static int load_job(''')
+sub('    nc = cover_candidates(j->plat, j->path, j->is_dir, id, L->dir_ok, cand, COVER_MAX_CANDS);',r'''    nc = cover_candidates(j->plat, j->path, j->is_dir, id, L->dir_ok, cand, COVER_MAX_CANDS);
+    char priority[COVER_PATH_MAX+16]="";
+    if(j->plat>=PLAT_PS1 && j->plat<=PLAT_PS3 && L->io.read_at && L->io.is_file){
+        CoverDlItem item={0};unsigned height=0;
+        item.plat=j->plat;item.is_dir=j->is_dir;
+        sf_strlcpy(item.path,j->path,sizeof item.path);sf_strlcpy(item.id,id,sizeof item.id);
+        uint8_t *probe=malloc(COVER_DL_MAX_BYTES);
+        if(probe){local_quality(&L->io,&item,probe,0,priority,&height);free(probe);}
+    }''')
+sub('        for (c = 0; c < nc && !ok; c++) {','        for (c = priority[0]?-1:0; c < nc && !ok; c++) {')
+sub('                snprintf(f, sizeof(f), "%s%s", cand[c].base, k_exts[e]);','''                if(c<0){if(e)break;sf_strlcpy(f,priority,sizeof f);}
+                else snprintf(f, sizeof(f), "%s%s", cand[c].base, k_exts[e]);''')
+sub('        int tries=0,http=0;unsigned maxh=0,saved_h=0;',r'''        int tries=0,http=0,deferred=0,temporary=0;unsigned maxh=0,saved_h=0,old_h=0;
+        char preferred[COVER_PATH_MAX+16]="",stamp[COVER_PATH_MAX+12]="";''')
+sub('        if(sony && had_old)previous=local_quality(io,it,buf,d->auto_mode);',r'''        if(sony && had_old)previous=local_quality(io,it,buf,d->auto_mode,preferred,&old_h);
+        if(sony && previous<10000000u){
+            char sb[COVER_PATH_MAX],rec[100];unsigned prior=0,ts=0,prior_h=0;
+            quality_base(it->plat,it->path,1,sb,sizeof sb);
+            snprintf(stamp,sizeof stamp,"%s.check118",sb);
+            unsigned now=(unsigned)time(NULL);
+            if(d->auto_mode && io->is_file && io->read_at && io->is_file(io->ctx,stamp)){
+                int r=io->read_at(io->ctx,stamp,0,rec,sizeof rec-1);
+                if(r>0 && r<(int)sizeof rec){
+                    rec[r]=0;
+                    if(sscanf(rec,"%u %u %u",&ts,&prior,&prior_h)==3 &&
+                       now>=ts && ts>0 && now-ts<604800u && prior==previous && prior_h==old_h){
+                        deferred=1;
+                        if(had_old){it->state=DL_HAVE;d->n_have++;}
+                        else{it->state=DL_MISSING;d->n_missing++;}
+                        goto next;
+                    }
+                }
+            }
+        }''')
+sub('            if(sony && !ps1_special && site>=0 && backoff[site]>i && u+1<nu)continue;', '            if(sony && !ps1_special && site>=0 && backoff[site]>i && u+1<nu){temporary=1;continue;}')
+sub('                tries++;http=last_http=st;','''                tries++;http=last_http=st;
+                if(st==429 || st>=500 || st==COVER_HTTP_DNS || st==COVER_HTTP_NET)temporary=1;''')
+sub('        free(best_data);\n        if(sony && had_old',r'''        free(best_data);
+        if(sony && stamp[0] && !d->cancel && !writeerr){
+            if(got && best_q>=10000000u){
+                if(io->remove && io->is_file && io->is_file(io->ctx,stamp))io->remove(io->ctx,stamp);
+            }else if(io->write_file && tries && (!temporary || got || maxh>0)){
+                char rec[96];
+                int z=snprintf(rec,sizeof rec,"%u %u %u",(unsigned)time(NULL),got?best_q:previous,got?saved_h:old_h);
+                if(z>0 && z<(int)sizeof rec)io->write_file(io->ctx,stamp,rec,z,"",0);
+            }
+        }
+        if(sony && had_old''')
+sub('const char *state=got?"ACTUALIZADA"', 'const char *state=deferred?"REVISADA_7_DIAS":got?"ACTUALIZADA"')
+sub('ID | local | solicitudes', 'ID | alto local | solicitudes')
+sub('%.130s | %.15s | %s | %d | %d | %u | %u | %s','%.130s | %.15s | %u | %d | %d | %u | %u | %s')
+sub('!had_old?"sin foto":previous>=10000000u?"1080+":previous?"HD":"baja/ilegible"', 'old_h')
 save()
