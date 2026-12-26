@@ -132,6 +132,9 @@ jobs:
           from pathlib import Path
           engine='65a3462a4bbfccf2ec1c089d99f7dede1c2336430ca78d29876ebc25e0671701'
           Path('src/ps3/sf_psnes_plain_hash.h').write_text(
+              '#define SF_PSNES_NATIVE_169_ELF_SHA256 "4815e9632f10f5f405e43d284b4d2857bb8415e7a71985afa85016d5863f516e"\n'
+              '#define SF_PSNES_NATIVE_BORDER_FILL_ELF_SHA256 "e3723e24c333cab84724133eebaa1a9db5a786f93169b90cbcd6089045e033fe"\n'
+              '#define SF_PSNES_APP_SELF_SHA256 "'+engine+'"\n'
               '#define PSNES_PLAIN_SIZE 2614992ULL\nstatic const unsigned char k_plain_sha256[32]={'+','.join(map(str,bytes.fromhex(engine)))+'};\n')
           h='d77c24b182acd8bb1dc2771fc562b13b0f85811fbe5bc59fed52c831da29b720'
           Path('src/ps3/sf_ps1_engine_hash.h').write_text(
@@ -144,6 +147,7 @@ jobs:
           mkdir output
           cp spookyflow.pkg output/launcher-only.pkg
           cp ps3dev/bin/pkg.py output/
+          cp ps3dev/bin/Struct.py output/ || true
           cp pkgfiles/USRDIR/EBOOT.BIN output/ || true
           sha256sum output/*
       - uses: actions/upload-artifact@v4
