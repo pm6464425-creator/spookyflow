@@ -130,6 +130,9 @@ jobs:
           sed -n '/^say "Bundling official pSNES/,/^test -s src\/ps3\/sf_psnes_filelist.h/p' ci/build_ps3.sh | (say(){ echo "$*"; }; set -eo pipefail; source /dev/stdin)
           python3 - <<'PY'
           from pathlib import Path
+          engine='65a3462a4bbfccf2ec1c089d99f7dede1c2336430ca78d29876ebc25e0671701'
+          Path('src/ps3/sf_psnes_plain_hash.h').write_text(
+              '#define PSNES_PLAIN_SIZE 2614992ULL\nstatic const unsigned char k_plain_sha256[32]={'+','.join(map(str,bytes.fromhex(engine)))+'};\n')
           h='d77c24b182acd8bb1dc2771fc562b13b0f85811fbe5bc59fed52c831da29b720'
           Path('src/ps3/sf_ps1_engine_hash.h').write_text(
               '#define SF_PS1_ENGINE_SIZE 903456ULL\n#define SF_PS1_ENGINE_SELF_SHA256 "'+h+'"\n'
