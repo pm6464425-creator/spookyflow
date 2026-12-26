@@ -12,7 +12,7 @@ def save():
     file.write_text(s)
 
 edit('sfo.xml')
-sub('01.10','01.18',2)
+sub('01.10','01.19',2)
 save()
 edit('src/ps3/ps3_fs.c')
 sub('    sysFsMkdir(SF_DATA_DIR, 0777);','''    sysFsMkdir(SF_DATA_DIR, 0777);
@@ -146,9 +146,9 @@ static int hen_dimensions(const uint8_t *b,uint32_t n,int png,unsigned *w,unsign
 }
 static void hen_report(const CoverIO *io,const CoverDl *d,int last,int hd,int writes){
     char t[400];
-    int n=snprintf(t,sizeof t,"MI PS3 HEN 01.18\nTotal=%d\nProcesados=%d\nNuevas=%d\nExistentes=%d\nSinID=%d\nNoEncontradas=%d\nErrores=%d\nUltimoHTTPJuegos=%d\nJuegos1080oMas=%d\nFallosEscrituraJuegos=%d\n",d->n,d->pos,d->n_got,d->n_have,d->n_noid,d->n_missing,d->n_error,last,hd,writes);
+    int n=snprintf(t,sizeof t,"MI PS3 HEN 01.19\nTotal=%d\nProcesados=%d\nNuevas=%d\nExistentes=%d\nSinID=%d\nNoEncontradas=%d\nErrores=%d\nUltimoHTTPJuegos=%d\nJuegos1080oMas=%d\nFallosEscrituraJuegos=%d\n",d->n,d->pos,d->n_got,d->n_have,d->n_noid,d->n_missing,d->n_error,last,hd,writes);
     if(io->write_file && n>0 && n<(int)sizeof t)
-        io->write_file(io->ctx,COVER_DL_DIR "/estado_118.txt",t,n,"",0);
+        io->write_file(io->ctx,COVER_DL_DIR "/estado_119.txt",t,n,"",0);
 }
 ''' +s[a:]
 sub('    int i, streak = 0, logged_tls = 0, odd = 0;', '''    int i, streak = 0, logged_tls = 0, odd = 0;
@@ -296,7 +296,7 @@ edit('src/ps3/render_tiny3d.c')
 sub('int ps3_render_init_covers(void)', '''static u32 cover_stride=R_COVER_SLOT_BYTES;
 int sf_hd_slots(void){return cover_stride>R_COVER_SLOT_BYTES;}
 int ps3_render_init_covers(void)''')
-sub('    u8 *mem = (u8 *)tiny3d_AllocTexture((u32)R_COVER_SLOTS * (u32)R_COVER_SLOT_BYTES);','''    cover_stride=576u*672u*2u;
+sub('    u8 *mem = (u8 *)tiny3d_AllocTexture((u32)R_COVER_SLOTS * (u32)R_COVER_SLOT_BYTES);','''    cover_stride=768u*896u*2u;
     u8 *mem=(u8 *)tiny3d_AllocTexture(R_COVER_SLOTS*cover_stride);
     if(!mem){
         cover_stride=R_COVER_SLOT_BYTES;
@@ -317,10 +317,10 @@ static int large_slots(void){return sf_hd_slots && sf_hd_slots();}
 void cover_tex_size(int plat, int *w, int *h)
 {
     if(plat>=PLAT_PS1 && plat<=PLAT_PS3 && large_slots()){
-        *w=plat==PLAT_PS2?480:576;*h=plat==PLAT_PS1?576:672;
+        *w=plat==PLAT_PS2?640:768;*h=plat==PLAT_PS1?768:896;
         return;
     }''')
-sub('malloc(R_COVER_SLOT_BYTES)','malloc(large_slots()?576u*672u*2u:R_COVER_SLOT_BYTES)')
+sub('malloc(R_COVER_SLOT_BYTES)','malloc(large_slots()?768u*896u*2u:R_COVER_SLOT_BYTES)')
 sub('int cover_candidates(int plat,',r'''static void quality_base(int plat,const char *path,int full,char *out,size_t cap){
     char stem[COVER_PATH_MAX];
     cover_cache_stem(COVER_DL_DIR,plat,path,0,stem,sizeof stem);
@@ -433,11 +433,11 @@ sub('        snprintf(f, sizeof(f), "%s.cvr", stem);\n        if(j->plat==PLAT_S
         snprintf(f, sizeof(f), "%s.cvr", stem);
         if(j->plat==PLAT_SNES)''')
 save()
-# 1.18: never treat an HD file as a completed FHD download.
+# 1.19: never treat an HD file as a completed FHD download.
 edit('src/core/coverart.c')
 sub('        if(j==1 && q && automatic)return 20000000u;', '        (void)automatic;')
 sub('if(!io->read_at || !io->is_file)return 20000000u;', 'if(!io->read_at || !io->is_file)return 0;')
-sub('plat<=PLAT_PS3)return 9;', 'plat<=PLAT_PS3)return 10;')
+sub('plat<=PLAT_PS3)return 9;', 'plat<=PLAT_PS3)return 11;')
 sub('    if (!valid_serial && it->plat!=PLAT_PS1 && it->plat!=PLAT_PS2 && it->plat!=PLAT_SNES && it->plat!=PLAT_ARCADE) {','    if (!valid_serial && !sony && it->plat!=PLAT_SNES && it->plat!=PLAT_ARCADE) {')
 sub('static void hen_report(',r'''
 #define FRONT_INDEX "/dev_hdd0/game/SPKF00001/USRDIR/fronts.tsv"
@@ -517,7 +517,7 @@ sub('    hen_report(io,d,0,0,0);',r'''    hen_report(io,d,0,0,0);
     for(int x=0;x<d->n;x++)if(d->item[x].plat>=PLAT_PS1 && d->item[x].plat<=PLAT_PS3){fronts_open(&fronts,io);break;}
     size_t detail_cap=128u*1024u,used=0;
     char *details=malloc(detail_cap);
-    if(details)used=snprintf(details,detail_cap,"MI PS3 HEN 1.18 | indice=%d | automatico=%d\nJuego | ID | local | solicitudes | ultimo HTTP | maxima altura recibida | guardada | estado\n",fronts.n,d->auto_mode);''')
+    if(details)used=snprintf(details,detail_cap,"MI PS3 HEN 1.19 | indice=%d | automatico=%d\nJuego | ID | local | solicitudes | ultimo HTTP | maxima altura recibida | guardada | estado\n",fronts.n,d->auto_mode);''')
 sub('        int title_mirror=-1,had_old=0,best_png=0;', '''        int title_mirror=-1,had_old=0,best_png=0;
         int tries=0,http=0;unsigned maxh=0,saved_h=0;''')
 sub('        if(nu<=0) {','''        if(sony && !ps1_special)nu=front_urls(&fronts,it,urls,nu);
@@ -540,10 +540,10 @@ sub('    next:\n        __sync_synchronize();',r'''    next:
                 name?name+1:it->path,it->id,!had_old?"sin foto":previous>=10000000u?"1080+":previous?"HD":"baja/ilegible",
                 tries,http,maxh,got?saved_h:0,state);
             if(z>0 && (size_t)z<detail_cap-used)used+=z;
-            if((i<3 || i%64==0) && io->write_file)io->write_file(io->ctx,COVER_DL_DIR "/detalle_118.txt",details,used,"",0);
+            if((i<3 || i%64==0) && io->write_file)io->write_file(io->ctx,COVER_DL_DIR "/detalle_119.txt",details,used,"",0);
         }
         __sync_synchronize();''')
-sub('    arcade_boxart_index_free(&arcade_boxart);',r'''    if(details && io->write_file)io->write_file(io->ctx,COVER_DL_DIR "/detalle_118.txt",details,used,"",0);
+sub('    arcade_boxart_index_free(&arcade_boxart);',r'''    if(details && io->write_file)io->write_file(io->ctx,COVER_DL_DIR "/detalle_119.txt",details,used,"",0);
     free(details);free(fronts.rows);free(fronts.data);
     arcade_boxart_index_free(&arcade_boxart);''')
 save()
@@ -579,7 +579,7 @@ sub('        if(sony && had_old)previous=local_quality(io,it,buf,d->auto_mode);'
         if(sony && previous<10000000u){
             char sb[COVER_PATH_MAX],rec[100];unsigned prior=0,ts=0,prior_h=0;
             quality_base(it->plat,it->path,1,sb,sizeof sb);
-            snprintf(stamp,sizeof stamp,"%s.check118",sb);
+            snprintf(stamp,sizeof stamp,"%s.check119",sb);
             unsigned now=(unsigned)time(NULL);
             if(d->auto_mode && io->is_file && io->read_at && io->is_file(io->ctx,stamp)){
                 int r=io->read_at(io->ctx,stamp,0,rec,sizeof rec-1);
@@ -613,4 +613,33 @@ sub('const char *state=got?"ACTUALIZADA"', 'const char *state=deferred?"REVISADA
 sub('ID | local | solicitudes', 'ID | alto local | solicitudes')
 sub('%.130s | %.15s | %s | %d | %d | %u | %u | %s','%.130s | %.15s | %u | %d | %d | %u | %u | %s')
 sub('!had_old?"sin foto":previous>=10000000u?"1080+":previous?"HD":"baja/ilegible"', 'old_h')
+save()
+
+# Same 47.25 MiB RSX ceiling as 1.18, 36 full-size slots instead of 64.
+edit('src/core/render.h')
+sub('#define R_COVER_SLOTS       64','#define R_COVER_SLOTS       36')
+save()
+edit('src/core/cover_cache.h')
+sub('#define CC_MAX_SLOTS        64','#define CC_MAX_SLOTS        36')
+sub('#define CC_DEFAULT_BUDGET   64','#define CC_DEFAULT_BUDGET   CC_MAX_SLOTS')
+save()
+# Explicit target size for Sony covers only. Other decoders stay unchanged.
+edit('src/core/coverart.h')
+sub('} CoverIO;', '''    int (*decode_game)(void *, const char *, int, int, int *, int *, uint8_t **);
+} CoverIO;''')
+save()
+edit('src/ps3/ps3_covers.c')
+sub('static int io_decode(','''static int io_decode_game(void *ctx,const char *path,int tw,int th,int *w,int *h,uint8_t **rgba)
+{
+    (void)ctx;
+    return decode_any(path,tw,th,COVER_SRC_MAX_DIM,w,h,rgba);
+}
+
+static int io_decode(''')
+sub('    io.decode = io_decode;', '    io.decode = io_decode;\n    io.decode_game = io_decode_game;')
+save()
+edit('src/core/coverart.c')
+sub('int decode_rc=L->io.decode?', '''int decode_rc=(j->plat>=PLAT_PS1 && j->plat<=PLAT_PS3 && L->io.decode_game)
+                        ? L->io.decode_game(L->io.ctx,f,tw,th,&w,&h,&rgba)
+                        : L->io.decode?''')
 save()
